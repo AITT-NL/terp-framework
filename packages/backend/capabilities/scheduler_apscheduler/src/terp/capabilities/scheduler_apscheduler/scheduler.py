@@ -13,6 +13,11 @@ APScheduler 3 counts from Monday, so its own reading of ``1-5`` is Tuesday to Sa
 last field is therefore written out in the names of its days before APScheduler reads it. A
 day of the month and a weekday in one cron must both match, as APScheduler has it.
 
+**The clock is the schedule's** (ADR 0281). A cron is read in the ``timezone`` its schedule
+declares, never in the host's. When the clock goes back, one hour comes twice and APScheduler
+ticks in both. A schedule that names its hours settles the first and owes nothing for the
+second. When it goes forward, APScheduler ticks as much later as the clock moved.
+
 **A tick missed while no scheduler ran** (ADR 0191). :meth:`ApschedulerScheduler.start`
 settles every registered schedule before the engine starts, so a scheduler that comes back
 after a deploy finds the cron time it missed and applies the schedule's declared
@@ -85,7 +90,7 @@ def _weekday_names(field: str) -> str:
     return ",".join(_WEEKDAYS[day] for day in sorted(days))
 
 
-def _cron_trigger(cron: str, timezone: tzinfo | None) -> CronTrigger:
+def _cron_trigger(cron: str, timezone: tzinfo) -> CronTrigger:
     """APScheduler's trigger for *cron*, with its weekdays as a crontab has them."""
     fields = cron.split()
     if len(fields) == 5:  # any other number is APScheduler's to refuse
@@ -97,14 +102,19 @@ def _utc_now() -> datetime:
     return datetime.now(UTC)
 
 
-def _slot_finder(trigger: CronTrigger) -> SlotFinder:
-    """The latest fire time of *trigger* in ``(after, until]``, as the kernel asks for it."""
+def _slot_finder(trigger: CronTrigger, *, every_hour: bool) -> SlotFinder:
+    """The latest fire time of *trigger* in ``(after, until]``, as the kernel asks for it.
+
+    Unless the cron runs *every_hour*, a time the clock shows for the second time
+    (:attr:`datetime.datetime.fold`) is not one: the first was.
+    """
 
     def latest(after: datetime, until: datetime) -> datetime | None:
         found = None
         moment = trigger.get_next_fire_time(None, after + timedelta(microseconds=1))
         while moment is not None and moment <= until:
-            found = moment
+            if every_hour or not moment.fold:
+                found = moment
             moment = trigger.get_next_fire_time(moment, moment)
         return found
 
@@ -118,10 +128,9 @@ class ApschedulerScheduler(Scheduler):
     optionally, an APScheduler instance to wrap (default a fresh ``BackgroundScheduler``; a
     dedicated scheduler process may pass a ``BlockingScheduler`` whose :meth:`start`
     blocks). *ledger* is the :class:`~terp.core.ScheduleLedger` each tick settles through
-    (default: the one ``create_app`` installed, read at each tick); *timezone* is the zone
-    a cron is read in (default: the host's, as APScheduler reads it); *clock* is injectable
-    for tests. :meth:`register` / :meth:`register_all` add the cron jobs; :meth:`start`
-    settles every schedule and starts the engine; :meth:`shutdown` stops it.
+    (default: the one ``create_app`` installed, read at each tick); *clock* is injectable for
+    tests. :meth:`register` / :meth:`register_all` add the cron jobs; :meth:`start` settles
+    every schedule and starts the engine; :meth:`shutdown` stops it.
     """
 
     def __init__(
@@ -130,20 +139,18 @@ class ApschedulerScheduler(Scheduler):
         *,
         scheduler: object | None = None,
         ledger: ScheduleLedger | None = None,
-        timezone: tzinfo | None = None,
         clock: Callable[[], datetime] = _utc_now,
     ) -> None:
         self._session_factory = session_factory
         self._scheduler = scheduler if scheduler is not None else BackgroundScheduler()
         self._ledger = ledger
-        self._timezone = timezone
         self._clock = clock
         self._registered: list[tuple[ScheduleDefinition, SlotFinder]] = []
 
     def register(self, schedule: ScheduleDefinition) -> None:
         """Add *schedule* as a cron job that settles it through the jobs seam."""
-        trigger = _cron_trigger(schedule.cron, self._timezone)
-        finder = _slot_finder(trigger)
+        trigger = _cron_trigger(schedule.cron, schedule.zone)
+        finder = _slot_finder(trigger, every_hour=schedule.cron.split()[1].startswith("*"))
         self._scheduler.add_job(
             self._make_tick(schedule, finder),
             trigger=trigger,

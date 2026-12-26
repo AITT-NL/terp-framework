@@ -255,6 +255,7 @@ def _render_json(
             {
                 "name": schedule.name,
                 "cron": schedule.cron,
+                "timezone": schedule.timezone,
                 "job": schedule.job.name,
                 "misfire": schedule.misfire.value,
             }
@@ -343,7 +344,7 @@ def _render_text(
         lines.append("  <none declared>")
     for schedule in sorted(plane.schedules.schedules, key=lambda item: item.name):
         lines.append(
-            f"  {schedule.name}  {schedule.cron}  -> {schedule.job.name}  "
+            f"  {schedule.name}  {schedule.cron} {schedule.timezone}  -> {schedule.job.name}  "
             f"misfire={schedule.misfire.value}"
         )
     lines.append("")

@@ -1070,20 +1070,20 @@ Background jobs (terp.core.enqueue + JobCatalog)
 - Trigger a job from a cron outside the app, declaring no schedule (it would fire twice):
       terp jobs run sync.customers.pull --payload '{"source": "crm"}'
   Inspect the declared jobs:  terp jobs list   /   terp inspect jobs.
-- Declare a schedule (ScheduleDefinition: a cron + a catalog JobDefinition + a misfire
-  policy) on the control plane (ControlPlane(schedules=ScheduleCatalog([...]))); boot
-  validates each schedule's job against the JobCatalog. `terp jobs scheduler` fires them
-  (APScheduler; needs terp-cap-scheduler-apscheduler), also where the jobs run on Celery:
-  each cron tick enqueues through the same typed seam, so a scheduled job stays
-  audited + system-actor stamped.
-- A cron counts weekdays as a crontab does: 0 and 7 are Sunday, 1 is Monday, so "0 6 * * 1-5" is
-  Monday to Friday. With a day of month as well as a weekday, a tick needs both.
+- Declare a schedule (ScheduleDefinition: a cron + a catalog JobDefinition + a misfire policy) on
+  the control plane (ControlPlane(schedules=ScheduleCatalog([...]))); boot validates its job.
+  `terp jobs scheduler` fires it (needs terp-cap-scheduler-apscheduler), also where the jobs run
+  on Celery, through the same typed seam: audited + system-actor stamped.
+- A cron is read in UTC. For a time on the clock, name the zone: timezone="Europe/Amsterdam". In
+  autumn one hour comes twice there, and a schedule at that hour runs once. A cron counts weekdays
+  as a crontab does: 0 and 7 are Sunday, 1 is Monday, so "0 6 * * 1-5" is Monday to Friday. With a
+  day of month as well as a weekday, a tick needs both.
 - DECLARE WHAT A MISSED TICK BECOMES (ADR 0191). A deploy stops the scheduler, and a cron
   time that passes meanwhile is a misfire. misfire= is a required keyword:
       ScheduleDefinition(name="reports.hourly", job=REPORT, cron="0 * * * *",
                          misfire=Misfire.RUN_ONCE)   # run it once, late, when back
       ScheduleDefinition(name="reminders.morning", job=REMIND, cron="0 8 * * *",
-                         misfire=Misfire.SKIP)       # pointless late: record it skipped
+                         timezone="Europe/Amsterdam", misfire=Misfire.SKIP)  # pointless late
   RUN_ONCE folds every tick of one gap into one run; a slot settled within a minute of its
   cron time is on time either way. The scheduler can only apply the policy to a tick it
   knows it missed, so keep each schedule's last settled slot in the database:

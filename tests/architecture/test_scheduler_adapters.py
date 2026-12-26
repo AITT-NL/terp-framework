@@ -19,11 +19,13 @@ which is all a restarted scheduler process shares with the one before it.
 from __future__ import annotations
 
 import pathlib
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 
 import pytest
+import tzlocal
 from celery import Celery
 from sqlmodel import Field, Session, SQLModel, create_engine, select
 
@@ -69,6 +71,7 @@ def _schedule(
     name: str = "sync.customers.nightly",
     cron: str = "0 2 * * *",
     misfire: Misfire = Misfire.SKIP,
+    **options: str,
 ) -> ScheduleDefinition:
     return ScheduleDefinition(
         name=name,
@@ -76,6 +79,7 @@ def _schedule(
         cron=cron,
         payload_factory=lambda: _Payload(label="tick"),
         misfire=misfire,
+        **options,
     )
 
 
@@ -198,7 +202,6 @@ def _aps(engine, clock: _Clock, fake: _FakeAps | None = None) -> ApschedulerSche
         lambda: Session(engine),
         scheduler=fake if fake is not None else _FakeAps(),
         ledger=DatabaseScheduleLedger(),
-        timezone=UTC,
         clock=clock,
     )
 
@@ -209,7 +212,7 @@ def test_apscheduler_registers_a_cron_job_whose_tick_enqueues(session_factory) -
     configure_jobs(JobCatalog([job]), queue=queue)
     fake = _FakeAps()
     clock = _Clock(_at(2, 0, 5))
-    scheduler = ApschedulerScheduler(session_factory, scheduler=fake, timezone=UTC, clock=clock)
+    scheduler = ApschedulerScheduler(session_factory, scheduler=fake, clock=clock)
     scheduler.register_all(ScheduleCatalog([_schedule(job)]))
 
     assert [j["id"] for j in fake.jobs] == ["sync.customers.nightly"]
@@ -255,7 +258,7 @@ def _days_fired(session_factory, weekday: str) -> str:
     """The days a schedule with *weekday* as its last cron field fires on, from a Sunday on."""
     fake = _FakeAps()
     job = _job()
-    scheduler = ApschedulerScheduler(session_factory, scheduler=fake, timezone=UTC)
+    scheduler = ApschedulerScheduler(session_factory, scheduler=fake)
     scheduler.register(_schedule(job, cron=f"0 6 * * {weekday}"))
     [entry] = fake.jobs
     sunday = datetime(2026, 12, 27, tzinfo=UTC)
@@ -312,9 +315,87 @@ def test_apscheduler_reads_a_weekday_as_cron_does(
     ["8", "1-8", "5-1", "fri-mon", "funday", "*/0", "1-5/0", "7/2", "1-", "mon-", "1-5x", "1,", "?"],
 )
 def test_apscheduler_refuses_a_weekday_cron_does_not_have(session_factory, weekday: str) -> None:
-    scheduler = ApschedulerScheduler(session_factory, scheduler=_FakeAps(), timezone=UTC)
+    scheduler = ApschedulerScheduler(session_factory, scheduler=_FakeAps())
     with pytest.raises(ValueError, match="day of the week"):
         scheduler.register(_schedule(_job(), cron=f"0 6 * * {weekday}"))
+
+
+def _runs(outbox_db, start: datetime, hours: int, cron: str, **options: str) -> list[str]:  # type: ignore[no-untyped-def]
+    """When the job of a schedule on *cron* is enqueued in the *hours* after *start*, in UTC.
+
+    The engine's own trigger says when it ticks, and each tick settles as it does in a process.
+    """
+    job = _job()
+    queue = _CapturingQueue()
+    configure_jobs(JobCatalog([job]), queue=queue)
+    clock, fake = _Clock(start), _FakeAps()
+    scheduler = _aps(outbox_db, clock, fake)
+    scheduler.register(_schedule(job, cron=cron, misfire=Misfire.RUN_ONCE, **options))
+    scheduler.catch_up()
+    [entry] = fake.jobs
+    ran = []
+    tick = entry["trigger"].get_next_fire_time(None, start)
+    while tick < start + timedelta(hours=hours):
+        clock.now = tick.astimezone(UTC)
+        entry["func"]()
+        ran += [f"{clock.now:%d %H:%M}"] * (len(queue.envelopes) - len(ran))
+        tick = entry["trigger"].get_next_fire_time(tick, tick)
+    return ran
+
+
+@pytest.fixture
+def host_in_new_york(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    monkeypatch.setenv("TZ", "America/New_York")
+    time.tzset()
+    tzlocal.reload_localzone()  # what APScheduler asks, which keeps its first answer
+    yield
+    monkeypatch.undo()
+    time.tzset()
+    tzlocal.reload_localzone()
+
+
+def test_a_cron_is_read_in_the_zone_of_the_schedule_and_never_of_the_host(
+    outbox_db, host_in_new_york: None
+) -> None:
+    """One declaration ran at 02:00 in a container and at 07:00 on a laptop in New York."""
+    winter = datetime(2026, 12, 1, tzinfo=UTC)
+    assert _runs(outbox_db, winter, 24, "0 2 * * *") == ["01 02:00"]
+
+
+@pytest.mark.parametrize(
+    ("day", "ran"),
+    [(datetime(2026, 12, 1, tzinfo=UTC), "01 07:00"), (datetime(2026, 7, 1, tzinfo=UTC), "01 06:00")],
+    ids=["winter", "summer"],
+)
+def test_a_named_zone_keeps_the_time_on_the_clock(outbox_db, day: datetime, ran: str) -> None:
+    """Eight in the morning in Amsterdam, before and after the clock changes."""
+    assert _runs(outbox_db, day, 24, "0 8 * * *", timezone="Europe/Amsterdam") == [ran]
+
+
+#: The evening before the clock in Amsterdam goes back, at 01:00 UTC from 03:00 to 02:00.
+_AUTUMN = datetime(2026, 10, 24, 20, tzinfo=UTC)
+#: The evening before it goes forward, at 01:00 UTC from 02:00 to 03:00.
+_SPRING = datetime(2026, 3, 28, 20, tzinfo=UTC)
+
+
+@pytest.mark.parametrize(
+    ("start", "cron", "ran"),
+    [
+        (_AUTUMN, "30 2 * * *", ["25 00:30"]),
+        (_AUTUMN, "*/30 2 * * *", ["25 00:00", "25 00:30"]),
+        (_AUTUMN, "30 3 * * *", ["25 02:30"]),
+        (_AUTUMN, "0 * * * *", ["24 20:00", "24 21:00", "24 22:00", "24 23:00", "25 00:00", "25 01:00", "25 02:00", "25 03:00"]),
+        (_SPRING, "30 2 * * *", ["29 01:30"]),
+        (_SPRING, "30 3 * * *", ["29 01:30"]),
+        (_SPRING, "0 * * * *", ["28 20:00", "28 21:00", "28 22:00", "28 23:00", "29 00:00", "29 01:00", "29 02:00", "29 03:00"]),
+    ],
+)
+def test_the_two_nights_the_clock_changes(
+    outbox_db, start: datetime, cron: str, ran: list[str]
+) -> None:
+    """02:30 comes twice in autumn, and a job at an hour runs once. It does not come in spring,
+    and the job runs an hour later. One that runs every hour runs every hour."""
+    assert _runs(outbox_db, start, 8, cron, timezone="Europe/Amsterdam") == ran
 
 
 def test_a_weekday_missed_by_a_stopped_scheduler_is_the_one_the_cron_names(outbox_db) -> None:

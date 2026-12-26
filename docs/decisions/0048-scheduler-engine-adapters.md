@@ -1,6 +1,7 @@
 # ADR 0048 — Scheduler engine adapters: `terp-cap-scheduler-apscheduler` + `terp-cap-scheduler-celery-beat`
 
-- Status: Accepted. Amended by [ADR 0227](0227-the-production-profile-runs-a-worker-and-a-scheduler-idle-until-there-is-work.md): these adapters, not an external cron, fire a declared
+- Status: Accepted. Amended by [ADR 0281](0281-a-schedule-names-its-time-zone.md): a schedule
+  names the time zone of its cron. Amended by [ADR 0227](0227-the-production-profile-runs-a-worker-and-a-scheduler-idle-until-there-is-work.md): these adapters, not an external cron, fire a declared
   schedule (enforcement item 1's "external-trigger default" now means `terp jobs run` from a
   cron for work that declares no schedule), and the template's production profile runs
   `terp jobs scheduler`. Amended by [ADR 0280](0280-one-engine-fires-schedules.md): the second
