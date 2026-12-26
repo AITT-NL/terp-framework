@@ -692,6 +692,8 @@ that loads the app". These tests can have to change:
 - **The app had no `routes` script or no `routes.gen.d.ts` before the update.** Then no route stands
   in it yet, and each one with a parameter has to say it. To leave that for later, run
   `npx terp-routes` once in the folder `frontend`. It writes them all in that file.
+- **`terp module add` refuses a module that names no kinds.** Add the `params` in the app the module
+  comes from, and export it again there. An exported file cannot be edited by hand.
 
 **`frontend-typecheck`**: TypeScript code that reads `error.detail` of a typed error as a list no
 longer compiles. It failed at run time on every error that is not a list of fields. Ask
@@ -936,7 +938,13 @@ No check is sure to find these.
 - **You want the check on the addresses of a route you have.** Add its `params` and run
   `uv run terp routes`. Then the type check names each `navigate` that gives the route plain text:
   write `routeParam("uuid", row.id)` there, from `@terpjs/contract`. A test that opens the screen at
-  an address such as `/records/1` needs an id of the declared kind.
+  an address such as `/records/1` needs an id of the declared kind. Declare the routes below it in the
+  same change, such as `/records/:recordId/lines`: when a screen there reads
+  `useRouteParams("/records/:recordId")`, it stops with an error at an address with a wrong value.
+- **An effect that uses `useTerpNavigate` runs less often.** The function it gives now stays the same
+  from one render to the next. An effect with only `navigate` in its list ran after every render, and
+  now runs once. Put in the list what the effect reads: `[navigate, saved]`. A screen that stays open
+  after somebody saves is the sign.
 - **You use a `<ResourceList>`.** It shows its form and row actions to the same people as before.
   When people have a role in one module only, or when a module's policy asks more than an editor,
   add `module="..."` (and `action="admin"`) to it. A list without `createPlaceholder`,

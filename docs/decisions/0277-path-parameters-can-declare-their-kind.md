@@ -46,7 +46,10 @@ that exists keeps its routes and their string contract, and declares each new on
 command names the routes it keeps. Somebody who edits the generated file by hand can get
 past this, as past the table itself. A module that is imported declares all of its own.
 
-An existing app can declare its older routes one at a time. Inspection suggests kinds
+An existing app can declare its older routes one at a time, each with the routes below it:
+a screen below a declared route that reads that route's parameters stops with an error at
+a wrong value, for only its own route can show the page for one. A recovery view without
+declared kinds is refused, because no address would open it. Inspection suggests kinds
 and flags possible positions for human review.
 The framework can check a declared format. Only an application can establish that
 the key stays with its record after edits. Cover that behavior in application tests.
@@ -55,9 +58,11 @@ The server remains responsible for authorization and validation.
 ## The check that opens every screen
 
 `frontend-screens` opens a route that no link led to with the id of an example row. It
-takes only an id of the declared kind. For a route that takes an integer or a slug there
-is often none, and the check then names the route as not opened. That is no fault of the
-app, so it is not red. A link on a screen that gives a route another kind of value is red:
-its screen opens for nobody. Where that value is the text of an example row, which this
-check made up, it is named and not judged. A recovery view is opened where a link leads to
-it, and the route does not count as opened by it.
+takes only an id of the declared kind. The id of a row is a UUID, which is a slug too. For
+a route that takes an integer there is none, so the check names that route as not opened
+until a link leads to it. That is no fault of the app, so it is not red. A link on a screen that gives a route another kind of value is red:
+its screen opens for nobody. Where that value is the text of an example row, or a slug that
+holds one, it is named and not judged: this check made up that text. Where two routes take
+the address, the check asks the one that the router opens. A recovery view is opened where
+a link leads to it. The link is then named, for an app should link to the record itself,
+and the route does not count as opened.
