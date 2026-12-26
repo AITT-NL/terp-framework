@@ -70,14 +70,16 @@ def no_idempotency(endpoint: _Endpoint) -> _Endpoint:
 
 
 def _unique_fields(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    """The fields of a JSON object. Two with one name are refused: which of them counts is unsaid."""
     fields = dict(pairs)
     if len(fields) != len(pairs):
-        raise ValueError("Ambiguous JSON object")
+        raise ValueError  # no text: the one caller answers with its own
     return fields
 
 
 def _invalid_constant(value: str) -> None:
-    raise ValueError("Non-standard JSON number")
+    """Refuse ``NaN`` and the infinities, which are no JSON."""
+    raise ValueError
 
 
 @dataclass(frozen=True)

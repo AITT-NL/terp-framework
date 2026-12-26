@@ -211,13 +211,17 @@ def test_a_service_account_is_answered_like_a_person(engine: Engine) -> None:
         )
         seed_row(session, account)
         session.commit()
+        machine = account.id
 
-    _is_the_refusal(
-        client.post(
+    with captured() as lines:
+        answer = client.post(
             "/api/v1/auth/token",
             json={"client_id": "nightly-sync-client", "client_secret": _PASSWORD},
         )
-    )
+
+    _is_the_refusal(answer)
+    contexts = [line["context"] for line in lines if line.get("event") == "error.app"]
+    assert [context["account_id"] for context in contexts] == [str(machine)]
 
 
 def _federated(identity: IdentityService, session: Session, user: User) -> object:
@@ -250,6 +254,7 @@ def test_every_other_way_to_a_caller_is_refused_with_the_same_words(
 
     assert isinstance(refused.value, PermissionDeniedError)
     assert (refused.value.code, refused.value.message) == ("undeclared_role", _SENTENCE)
+    assert refused.value.log_context["account_id"] == str(account), "the log says whose role it is"
 
 
 def test_the_log_names_the_account_its_rank_and_the_declared_ranks(engine: Engine) -> None:

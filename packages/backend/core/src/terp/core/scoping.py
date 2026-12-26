@@ -482,10 +482,9 @@ def _judge(elements: Iterable[tuple[Any, str | None]]) -> frozenset[_Past]:
             continue
         if not isinstance(element, Select):
             continue
-        named: set[Any] | None = None
+        named = _orm_named_tables(element)
         for from_ in element.get_final_froms():
             for leaf in _from_leaves(from_):
-                named = _orm_named_tables(element) if named is None else named
                 found.update(_unscoped_from(leaf, named, at))
     return frozenset(found)
 

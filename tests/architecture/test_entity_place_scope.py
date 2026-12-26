@@ -505,6 +505,19 @@ def _archive_a_binder_of(engine: object, label: str) -> None:
         session.commit()
 
 
+def test_a_row_predicate_gets_a_model_and_the_select_of_it(engine, monkeypatch) -> None:
+    """It may look at the fields of the model, and may name a column the short way of ``filter_by``."""
+
+    def predicate(model: type, query: object) -> object:
+        return query.filter_by(label="first") if "label" in model.model_fields else query
+
+    monkeypatch.setattr(scoping, "_scope_predicates", [*scoping._scope_predicates, predicate])
+    with WriteGuardedSession(engine) as session:
+        assert session.exec(select(Ledger.label)).all() == ["first"]
+        # A class that is mapped without SQLModel has no such fields, and no predicate is asked about it.
+        assert session.exec(select(func.count(Plain.id))).one() == 0
+
+
 NAMED_BY_A_PREDICATE = {
     "the model": lambda: exists().where(Binder.ledger_id == Ledger.id),
     "an alias": lambda: exists().where(aliased(Binder).ledger_id == Ledger.id),

@@ -21,6 +21,7 @@ import pytest
 from sqlalchemy import Column, Engine, ForeignKey, Integer, MetaData, Table, event, text
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlmodel import Session, SQLModel, create_engine, select
+from starlette.requests import HTTPConnection
 
 from terp.capabilities.auth import RefreshRotation, refresh_token_digest
 from terp.capabilities.identity import (
@@ -36,6 +37,7 @@ from terp.core import AuditAction, StaleDataError
 from terp.core._internal.session_guard import WriteGuardedSession
 from terp.core.db import _isolated_test_engine
 from terp.core.logging import RedactingFilter
+from terp.core.request_authorization import bind_credential_check, retain_authorization
 
 from .write_fixtures import seed_row
 
@@ -398,6 +400,15 @@ def test_a_sign_in_succeeds_while_a_table_of_the_app_refers_to_an_ended_session(
                 assert str(value) not in str(vars(record))
 
 
+def test_a_refused_removal_says_that_no_row_went(terp_db_url: str) -> None:
+    with _isolated_test_engine(terp_db_url) as engine:
+        ended = _two_ended_sessions_and_a_reference(engine)
+        with WriteGuardedSession(engine) as session:
+            assert remove_expired(session, RefreshToken) == 0
+
+        assert _stored(engine) == {row.token_hash for row in ended}
+
+
 def test_purge_expired_is_refused_while_a_table_of_the_app_refers_to_an_ended_session(
     terp_db_url: str, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -409,6 +420,40 @@ def test_purge_expired_is_refused_while_a_table_of_the_app_refers_to_an_ended_se
 
         assert _stored(engine) == {row.token_hash for row in ended}
     assert caplog.records == []
+
+
+@pytest.mark.parametrize("remove", [True, False], ids=["removed", "scrubbed"])
+def test_an_account_is_held_while_whoever_closes_it_is_checked_once_more(terp_pg_url: str, remove: bool) -> None:
+    """A sign-out elsewhere was there before that check, or waits until the account is closed."""
+    engine = create_engine(terp_pg_url)
+    SQLModel.metadata.create_all(engine, tables=[User.__table__, RefreshToken.__table__])
+    held: list[bool] = []
+
+    def checked_once_more(_session: Session) -> bool:
+        with Session(engine) as other:
+            asked = select(User.id).where(User.id == user_id).with_for_update(nowait=True)
+            try:
+                other.exec(asked).one()
+            except OperationalError:
+                held.append(True)
+            else:
+                held.append(False)
+        return True
+
+    try:
+        with Session(engine) as session:
+            user = User(email="closes@example.test")
+            seed_row(session, user)
+            session.commit()
+            user_id = user.id
+        request = HTTPConnection({"type": "http"})
+        bind_credential_check(request, user_id, checked_once_more)
+        with WriteGuardedSession(engine) as session:
+            retain_authorization(request.scope, session, lambda _session: True)
+            UsersService().close_account(session, user_id, remove=remove)
+    finally:
+        engine.dispose()
+    assert held == [True]
 
 
 def test_an_account_that_is_deleted_while_its_sessions_are_ended_elsewhere_is_deleted(

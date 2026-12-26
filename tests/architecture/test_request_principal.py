@@ -15,6 +15,7 @@ import threading
 import time
 import uuid
 from collections.abc import Callable, Iterator
+from types import SimpleNamespace
 from typing import Annotated, Any
 
 import anyio.to_thread
@@ -679,6 +680,19 @@ def test_a_token_that_expires_on_the_way_signs_nobody_in(
 
     client = TestClient(_tenant_app(provider, outlive, before=(mint,)))
     assert client.get("/api/v1/who/").json() == {"caller": None, "tenant": 9}
+
+
+@pytest.mark.parametrize(("left", "checks"), [(1, 1), (0, 2)], ids=["a second before", "at its end"])
+def test_what_was_checked_counts_until_the_second_the_token_ends(
+    decoded: list[str], monkeypatch: pytest.MonkeyPatch, left: int, checks: int
+) -> None:
+    """In that second the token is refused, so an earlier answer about it counts no more."""
+    headers = _bearer(5, tenant=uuid.UUID(int=9))
+    ends = decode_access_token(headers["Authorization"].removeprefix("Bearer ")).expires_at
+    clock = SimpleNamespace(time=lambda: float(ends - left))
+    monkeypatch.setattr("terp.capabilities.auth.deps.time", clock)
+    TestClient(_tenant_app(auth_get_principal)).get("/api/v1/who/", headers=headers)
+    assert len(decoded) == checks
 
 
 def test_a_retired_key_stops_counting_on_the_way_as_well(monkeypatch: pytest.MonkeyPatch) -> None:
