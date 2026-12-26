@@ -207,6 +207,14 @@ decision, 0001 onwards.
   the `decisions` check says which modules have code that no decision names. The levels, the record
   and the exit codes stay the same (ADR 0269).
 
+- **A background job runs in the tenant that enqueued it.** The jobs runtime could always carry a
+  tenant, and the guide said that it did, but the tenancy capability never handed it over. On a
+  queue with a worker, a job of a tenant read no rows, and its first write failed with "No tenant is
+  set for the current operation." In the in-process queue it worked, so nobody saw it in
+  development. Now an app that installs `terp-cap-tenancy` has nothing to wire: the handler reads and
+  writes in the tenant of the request, `ctx.tenant_id` names it, and so does a job that the handler
+  enqueues. A job of a schedule has no tenant, as before (ADR 0043).
+
 - **A download that breaks off no longer looks complete.** A route can stream an export, without a
   `Content-Length`, and fail after the first part. The client then got a status 200, the first part
   and the proper end of the answer, so a browser saved half a file as a good one. The connection is
@@ -883,6 +891,11 @@ No check is sure to find these.
   with `*` or with names there has nothing to do.
 - **The app handles a signal of its own**, such as SIGUSR1 or SIGHUP. It no longer reacts to it in
   an idle worker or scheduler. The signal does nothing there.
+- **The app has tenants and background jobs.** A handler that takes the tenant from its payload and
+  opens `tenant_context(...)` keeps working. It can use the tenant of the job instead, which is there
+  without it. A call of `register_job_tenant_context` with the two functions of the tenancy
+  capability can go. A job that was waiting during the upgrade has no tenant yet and fails as
+  before. `terp outbox dead-letters` lists those, and the app has to enqueue them again.
 - **Python code calls `run_worker_command` or `run_scheduler_command`.** It keeps its own process.
   `run_scheduler_command` without a schedule now returns "scheduler idled until stopped" where an
   installed engine used to run.
