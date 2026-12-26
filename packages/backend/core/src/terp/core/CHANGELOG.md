@@ -491,16 +491,19 @@ decision, 0001 onwards.
   (`mkdtempSync`). `frontend-diff-mutation` runs several copies of the tests at the same time, and in
   one shared folder they change each other's files and the answer.
 
-- **A service's table must appear in its module's authorization record.** At composition
-  Terp checks the table-bound services already loaded in each mounted application module.
-  Add a service for each missing table to `ModuleSpec.services`, then review the rows in
-  `terp inspect access`. Filtered services on an already listed model need no duplicate.
+- **An app does not start while a module uses a table that no module lists.** The record of who
+  sees which rows is made from the services in `ModuleSpec.services`, so a table whose service was
+  left out stood in no record. The message names the service to add. A table that the module may not
+  list, such as one without owners that a background job reaches, does not stop the start, and
+  `terp inspect access` shows it as a warning. Terp looks at the loaded files of the app's own
+  modules, without their `tests`. A second service on a listed table needs no entry (ADR 0238).
 
-- **Skipped checks give no assurance verdict.** Without an optional baseline,
-  `terp verify` reports `applicable: false` for authorization, business rules, OpenAPI,
-  API reference and route types. The same applies to undeclared package boundaries,
-  dependency checks, frontend tests and client generation. A missing required record
-  still fails. Verifying the API reference requires a readable Git checkout.
+- **Skipped checks give no assurance verdict.** `terp verify` says `ok (not applicable)`, and
+  `"applicable": false` in the JSON, for a check of something the app does not use: a record of the
+  authority, the business rules, the API or its reference that is not committed, route types,
+  package boundaries, dependency hygiene, a deployment file, a client or a frontend test suite that
+  is not there. A missing record that the app requires still fails. The check of the API reference
+  needs a readable Git checkout.
 
 - **Create independent rows together.** `service.create_many(session, items)` groups standard
   inserts into flushes of up to 16 rows and commits once. A later refusal rolls back the
@@ -581,6 +584,15 @@ together when the app does not start. `uv run terp openapi` shows the whole mess
   in a subclass, or by an assignment after the class. Such a list worked, but the class itself
   declares no such field. Declare both in the body of the same class, or make `sortable` a
   `property`. A shared base that only names the order can leave `model` to its subclasses.
+- **The message says that a module "uses the table" of a service "and no module lists a service for
+  that table".** Add the service it names to `services=(...)` in the `ModuleSpec` of that module. When
+  the next start asks who sees the rows of that table, declare `row_access` on its model, as
+  `uv run terp guide ownership` shows. Where `authz-surface.json` is committed, its owner looks at
+  the new rows, and then you write it again with
+  `uv run terp inspect access --app app.main:build --format surface > authz-surface.json`.
+- **The message says that `authz-surface.json` "contains duplicate JSON keys", "must be a regular
+  file" or "points to a missing file".** A merge can leave a key twice, and a mount of a file that is
+  not there makes a folder. Restore the committed file.
 - **People open their own accounts, without approval, and the app declares no role with rank 10.**
   Nobody who opened an account there could sign in. Declare a role with rank 10, or set
   `SelfService(requires_approval=True)` and give each account its role. An app whose own
@@ -612,6 +624,9 @@ what changed:
   take `null`. The tool calls these breaking. A request with such a `null` was already refused, with
   a 409. Python code that builds one of these update schemas leaves a field out instead of passing
   `None`.
+
+**`api-docs-drift`** is red when a committed file of the API reference is gone or is a link. Restore
+it, or remove both files from git to stop using the check.
 
 **`backend-calls`** finds a Python call that cannot work.
 
@@ -1006,6 +1021,9 @@ No check is sure to find these.
   list that `--list` gives, stand in that new order. `taskset -c 0 uv run terp verify` runs one
   check after another. `quick` holds more memory for a few seconds: 436 MiB in place of 301 for a
   new app on four processors.
+- **A program counts the checks that `terp verify` passed.** More checks now say `ok (not
+  applicable)`, and `"applicable": false` in the JSON, because the app does not use what they check.
+  Count those as neither passed nor failed. `ok` stays `true` and the exit code stays the same.
 - **A check of yours reads the list of processes.** It finds an idle worker as
   `python -I -S .../_idle_process.py worker`, and no longer as `terp jobs worker --forever`. The
   scheduler is the same. Read the heartbeat instead (the file the process keeps writing while it
