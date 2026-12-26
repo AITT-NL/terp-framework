@@ -27,6 +27,8 @@ class TenantRead(BaseSchema):
     name: str
     is_active: bool
     member_count: int
+    is_own: bool
+    """Whether the caller belongs to it, so whether they can leave it."""
     version: int
     created_at: datetime.datetime
     updated_at: datetime.datetime

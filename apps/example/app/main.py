@@ -13,7 +13,8 @@ from terp.capabilities.audit import persist_audit
 from terp.capabilities.auth import tenant_from_bearer
 from terp.capabilities.eventbus import dispatch_in_process
 from terp.capabilities.realtime import configure_realtime
-from terp.capabilities.tenancy import TenantMiddleware
+from terp.capabilities.identity import IdentityService
+from terp.capabilities.tenancy import Memberships, TenantMiddleware
 from terp.core import ModuleSpec, create_app, settings
 from terp.migrations import assert_migrations_current
 
@@ -47,6 +48,7 @@ def _create(
     plane=control_plane,
     job_queue=None,
     schedule_ledger=None,
+    tenancy: Memberships | None = None,
 ) -> FastAPI:
     """Build the app with the example's full production-grade wiring, mounting *module_specs*.
 
@@ -87,6 +89,7 @@ def _create(
         # app without a resolver: a declaration the runtime cannot act on would let an
         # administrator assign a rung that silently did nothing.
         module_rank_resolver=resolve_module_rank,
+        tenancy=tenancy,
         middleware=[Middleware(TenantMiddleware, resolve_tenant=tenant_from_bearer)],
         require_token_revocation=True,
         throttle_store=throttle_store,
@@ -150,6 +153,10 @@ def build_base_profile() -> FastAPI:
     and not optional installed capability routers such as webhooks. An app that wants its own
     endpoints typed generates its own schema (``npm run generate``) and passes those ``paths`` to
     ``useTerpClient`` (ADR 0041).
+
+    It has the tenants of ``terp guide tenancy``, because the packaged screens that choose a tenant
+    and manage its people call those endpoints (ADR 0284). The example app itself finds the tenant
+    in its token.
     """
     return _create(
         login_module,
@@ -157,6 +164,7 @@ def build_base_profile() -> FastAPI:
         title="Terp base profile",
         capability_names=_BASE_CAPABILITIES,
         plane=base_control_plane,
+        tenancy=Memberships(IdentityService()),
     )
 
 

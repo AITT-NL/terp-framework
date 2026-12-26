@@ -88,6 +88,11 @@ class TenantsService(BaseService[Tenant, TenantCreate, TenantUpdate]):
         ).all()
         return dict(found)
 
+    def own(self, session: Session, subject: uuid.UUID, tenants: Sequence[uuid.UUID]) -> set[uuid.UUID]:
+        """Those of *tenants* that *subject* belongs to, also when they are closed."""
+        found = session.exec(select(MEMBER_OF).where(TenantMember.subject_id == subject, MEMBER_OF.in_(tenants)))
+        return set(found.all())
+
     def of(
         self, session: Session, subject: uuid.UUID, *, name: str | None, skip: int, limit: int
     ) -> tuple[list[Tenant], int]:
