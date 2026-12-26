@@ -184,8 +184,10 @@ export function migrateLocaleKeys(root, apply = false) {
     }
     edits.set(file, { before: source, after: updated });
   }
-  for (const key of moves.keys()) {
-    if (messages.get(key) === null) throw new Error(`Conflicting source messages for ${key}`);
+  for (const [key, id] of moves) {
+    if (messages.get(key) === null) {
+      throw new Error(`Conflicting source messages for ${key}, which ${id} becomes: give each message an id of its own`);
+    }
   }
   const before = JSON.stringify(declaration);
   migrateCatalogs(declaration.locales, moves, retained, originals);

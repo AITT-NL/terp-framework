@@ -66,7 +66,7 @@ it("refuses source and catalog collisions before applying any edits", () => {
   const source = 'const text = { id: "title", message: "Title" };';
   write(notes, source);
   write("src/shared.ts", 'const text = { id: "notes.title", message: "Other" };');
-  expect(() => migrateLocaleKeys(root, true)).toThrow(/Conflicting source.*notes.title/);
+  expect(() => migrateLocaleKeys(root, true)).toThrow(/Conflicting source.*notes\.title, which title becomes/);
   write("src/shared.ts", "");
   catalog({ title: "Titel", "notes.title": "Anders" });
   const original = read("i18n.json");
