@@ -14,8 +14,9 @@ import terpBoundaries from "./index.js";
 
 const RULE = "terp/locale-catalogs-complete";
 // Inside this package, so @terpjs/react-core resolves from an app file as it does in an app.
-const ROOT = path.resolve("node_modules/.cache/terp-framework-strings-tests");
-fs.rmSync(ROOT, { recursive: true, force: true });
+// A folder of this run's own: a mutation run plays several runs of this file side by side.
+fs.mkdirSync("node_modules/.cache", { recursive: true });
+const ROOT = fs.mkdtempSync(path.resolve("node_modules/.cache/terp-framework-strings-tests-"));
 afterAll(() => fs.rmSync(ROOT, { recursive: true, force: true }));
 
 const MANIFEST = JSON.parse(

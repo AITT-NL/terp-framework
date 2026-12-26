@@ -192,6 +192,7 @@ def audit_app(
     """Rule 2 from the app, and the notes; skipped by name when no app imports."""
     from terp.arch.deployment import services_of
     from terp.cli._appref import load_app, push_app_root
+    from terp.core import ServiceDeclarationError
 
     push_app_root(project_root)
     importlib.invalidate_caches()
@@ -199,6 +200,15 @@ def audit_app(
         # App imports can print progress. Keep stdout for the verify envelope.
         with redirect_stdout(sys.stderr):
             app = load_app(APP_REF)
+    except ServiceDeclarationError as refusal:  # the framework wrote it, so it holds no secret
+        return AppReport(
+            findings=(
+                Finding(
+                    f"Could not load {APP_REF}: {refusal}",
+                    "Migration labels and health paths were not checked.",
+                ),
+            )
+        )
     except (Exception, SystemExit) as exc:
         # Only an absent entry module is a legitimate data-only checkout. Its
         # dependencies, model imports and factory must load successfully.

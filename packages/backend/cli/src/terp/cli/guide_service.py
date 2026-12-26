@@ -16,8 +16,13 @@ For fields that nobody may change in some states, such as after approval, see te
   before the database sees the row. Defaults and values your service sets first count, so
   write no check of your own for it. A column that a database trigger fills declares
   server_default=FetchedValue().
-- A bespoke mutation must route through self._save(...) / self._remove(...) (never a
-  raw session write), so it stays audited.
+- A value its column cannot hold (a number too large, a text with a zero character) is a 422
+  value_not_storable at its field in the same way. A declared filter on a whole-number column
+  never refuses a whole number for its size: it answers with the rows for which it is true.
+- A write of your own ends in self._save(session, row, AuditAction.UPDATED) or
+  self._remove(session, row), never in a raw session write, so it stays audited. Import
+  AuditAction from terp.core.
+- Ask the database nothing for an empty list of ids: return early.
 - A rule about which rows may go overrides delete: read the row, refuse, else call super().
   A rule about a change does the same in update, where the version that is sent decides:
       def delete(self, session, entity_id):
@@ -77,6 +82,13 @@ def create_batch(service, session, items):
       # route: status: str | None = None  ->  typed, and it shows up in OpenAPI
       rows, total = service.list(session, skip=..., limit=..., filters={"status": status},
                                  sort=sort)
+  Every name in default_sort must be in sortable, created_at too: for newest first, add
+  SortField("created_at", Invoice.created_at) and write default_sort = ("-created_at",).
+  Without default_sort the order is oldest first. The minus sign belongs in default_sort,
+  never in the name of a SortField, and its column carries no .desc() or .nulls_last().
+  A wrong shape, a name used twice, a sort by a relationship and a default order that
+  sortable does not declare are refused when the class is defined, and the message says
+  what to write. An accepted class is no proof that its list opens: request it in a test.
   None values are dropped, so an absent optional parameter needs no branching. Filters
   compose ON TOP of base_query(), so row scope and business_filters() still apply —
   they cannot widen a read. Don't write a list() override to do this by hand. A

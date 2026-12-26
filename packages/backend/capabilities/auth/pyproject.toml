@@ -14,6 +14,11 @@ dependencies = [
     "pyjwt>=2.15.1",
 ]
 
+[project.entry-points."terp.testing"]
+# The core plugin loads it when a test session starts (ADR 0261). A pytest11 entry here would
+# import this package before coverage starts.
+terp_passwords_hashed_once = "terp.capabilities.auth.hashing:asked_once_for_tests"
+
 # PEP 420 namespace package: this distribution owns only `terp.capabilities.auth`.
 [tool.hatch.build.targets.wheel]
 sources = ["src"]

@@ -157,10 +157,7 @@ def test_the_hour_a_deploy_stopped_the_scheduler_across_is_taken_once_late(
 
     def scheduler(at: datetime) -> ApschedulerScheduler:
         started = ApschedulerScheduler(
-            lambda: Session(db_engine),
-            scheduler=BackgroundScheduler(),
-            timezone=UTC,
-            clock=lambda: at,
+            lambda: Session(db_engine), scheduler=BackgroundScheduler(), clock=lambda: at
         )
         started.register_all(active_schedule_catalog())
         return started

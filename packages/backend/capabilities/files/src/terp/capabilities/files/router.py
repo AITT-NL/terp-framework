@@ -39,7 +39,7 @@ import uuid
 from collections.abc import Iterator
 from datetime import timedelta
 from functools import partial
-from typing import Annotated, BinaryIO, Final
+from typing import Annotated, Any, BinaryIO, Final
 
 from anyio import CapacityLimiter, to_thread
 from anyio.lowlevel import RunVar
@@ -229,6 +229,13 @@ def _serve(row: File, request: Request, *, inline: bool = False) -> Response:
     )
 
 
+# What ``_serve`` answers to a range, beside the whole file: neither is the platform's error
+# form, which the document names for every status a route does not declare (ADR 0278).
+_RANGE_ANSWERS: Final[dict[int | str, dict[str, Any]]] = {
+    206: {"description": "The part of the file that was asked for."},
+    416: {"description": "The file has no such part."},
+}
+
 router = APIRouter(tags=["files"])
 _service = FileService()
 
@@ -270,12 +277,12 @@ async def upload_file(request: Request, session: WriteSessionDep) -> FileRead:
     if not isinstance(uploaded, UploadFile):
         raise ValidationFailedError("Upload a file part named 'file'.")
     file = uploaded
-    filename = file.filename or DEFAULT_FILENAME
+    filename = (file.filename or "").strip() or DEFAULT_FILENAME
     if len(filename) > FILENAME_MAX:
         raise ValidationFailedError(
             f"The filename exceeds the {FILENAME_MAX}-character limit."
         )
-    content_type = file.content_type or _DEFAULT_CONTENT_TYPE
+    content_type = (file.content_type or "").strip() or _DEFAULT_CONTENT_TYPE
     if len(content_type) > CONTENT_TYPE_MAX:
         raise ValidationFailedError(
             f"The content type exceeds the {CONTENT_TYPE_MAX}-character limit."
@@ -312,7 +319,7 @@ def get_file(file_id: uuid.UUID, session: SessionDep) -> FileRead:
     return FileRead.model_validate(_service.get(session, file_id))
 
 
-@router.get("/link/{token}")  # arch-allow-routes-declare-response-model: binary download through an app-signed link — the bytes stream out through a StreamingResponse, never a serialized ORM object
+@router.get("/link/{token}", responses=_RANGE_ANSWERS)  # arch-allow-routes-declare-response-model: binary download through an app-signed link — the bytes stream out through a StreamingResponse, never a serialized ORM object
 @route_policy(
     Policy.public(
         reason="an app-signed link is read by a player or a viewer that cannot send a bearer; "
@@ -329,7 +336,7 @@ def read_link(
     return _serve(row, request, inline=inline)
 
 
-@router.get("/{file_id}/content")  # arch-allow-routes-declare-response-model: binary download — the bytes stream out through a StreamingResponse (stored media type + sanitized attachment disposition), never a serialized ORM object
+@router.get("/{file_id}/content", responses=_RANGE_ANSWERS)  # arch-allow-routes-declare-response-model: binary download — the bytes stream out through a StreamingResponse (stored media type + sanitized attachment disposition), never a serialized ORM object
 @operation(FILES_DOWNLOAD)
 def download_file(file_id: uuid.UUID, session: SessionDep, request: Request) -> Response:
     return _serve(_service.servable(session, file_id), request)

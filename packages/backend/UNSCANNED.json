@@ -6,7 +6,6 @@
       "mutations_emit_audit": 6,
       "no_adhoc_background_runtime": 1,
       "no_adhoc_middleware": 1,
-      "no_app_instantiation": 1,
       "no_dependency_overrides": 2,
       "no_exception_text_in_responses": 3,
       "no_hardcoded_credentials": 2,
@@ -27,7 +26,7 @@
       "no_exception_text_in_responses": 1,
       "no_internal_imports": 1,
       "no_oversized_python_files": 7,
-      "no_print": 61,
+      "no_print": 56,
       "no_raw_outbound_http": 3,
       "no_raw_session_construction": 1
     }

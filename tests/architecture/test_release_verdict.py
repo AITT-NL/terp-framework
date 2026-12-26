@@ -32,7 +32,7 @@ APPLICABLE = gate.APPLICABLE_SINCE
 #: The checks an API-only app has nothing to judge in (ADR 0202): its frontend and its suite.
 API_ONLY = (
     "dependency-audit-npm", "frontend-boundaries", "routes-drift", "api-client", "frontend-typecheck",
-    "frontend-tests", "frontend-build", "conformance",
+    "frontend-tests", "frontend-screens", "frontend-build", "conformance",
 )
 
 #: A version 1 document's verdict: the claim, and nothing of the checks.

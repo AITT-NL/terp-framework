@@ -1,16 +1,15 @@
 """The request session scopes every aggregate it can, and refuses the reads it cannot (ADR 0204).
 
-Since 0.36.0 the ORM execution hook attaches soft-delete and the registered row predicates as
-loader criteria to every mapped entity a statement reaches, so an aggregate over a scope-trait
-model is scoped even when it skipped ``base_query()``. Nothing held that in a test until now:
-these pin each aggregate shape, on SQLite and on PostgreSQL, for soft-delete, tenant and owner
-scope.
+The session writes soft-delete and the registered row predicates into each SELECT that reads the
+table of a mapped entity, so an aggregate over a scope-trait model is scoped even when it skipped
+``base_query()``. These tests pin each aggregate shape, on SQLite and on PostgreSQL, for
+soft-delete, tenant and owner scope.
 
-What the hook cannot scope is a SELECT that reads a scoped table through Core: a column of
+What the session does not scope is a SELECT that reads a scoped table through Core: a column of
 ``Model.__table__``, ``select_from(Model.__table__)``, a Core join, subquery or scalar subquery
 over it, a Core alias or sample, a copy of the table, ``table("name")`` in any case or schema,
-or a many-to-many whose link table is row-scoped. The criteria attach to a mapped entity, and a
-mapped entity elsewhere in the statement does not cover that SELECT. Literal SQL, wherever the
+or a many-to-many whose link table is row-scoped. Such a SELECT names no mapped entity, and one
+elsewhere in the statement does not cover it. Literal SQL, wherever the
 statement writes it, and a FROM element the session does not know cannot be read at all. Each
 is refused before it runs, with :class:`UnscopedReadError`, rather than answered unscoped. An
 entity named in a column property, a loader option or a VALUES row is found there and scoped.

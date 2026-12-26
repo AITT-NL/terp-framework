@@ -5,7 +5,7 @@ import path from "node:path";
 import { text } from "node:stream/consumers";
 import { fileURLToPath } from "node:url";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, describe, expect, it } from "vitest";
 
 import { checkBudget, countMarkers } from "./budget.js";
 
@@ -14,7 +14,10 @@ import { checkBudget, countMarkers } from "./budget.js";
 // unbudgeted marker are each reported, and a missing/invalid budget fails closed.
 
 const roots = [];
-const scratchRoot = path.resolve("node_modules/.cache/terp-budget-tests");
+// A folder of this run's own: a mutation run plays several runs of this file side by side.
+fs.mkdirSync("node_modules/.cache", { recursive: true });
+const scratchRoot = fs.mkdtempSync(path.resolve("node_modules/.cache/terp-budget-tests-"));
+afterAll(() => fs.rmSync(scratchRoot, { recursive: true, force: true }));
 let rootCounter = 0;
 
 function appRoot(files, budget) {

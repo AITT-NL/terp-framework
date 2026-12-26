@@ -14,7 +14,7 @@ from terp.core import (
 from terp.core.audit import configure_audit
 from terp.core._internal.job_runtime import run_job
 from terp.core._internal.session_guard import WriteGuardedSession
-from terp.core.jobs import configure_jobs, register_job_tenant_context
+from terp.core.jobs import configure_jobs
 from terp.capabilities.audit import AuditEvent, persist_audit
 from terp.capabilities.sync import (
     STATUS_FAILED, STATUS_RUNNING, STATUS_SUCCEEDED,
@@ -22,7 +22,7 @@ from terp.capabilities.sync import (
 )
 from terp.capabilities.sync import service as sync_service
 from terp.capabilities.sync.schemas import SyncRunUpdate
-from terp.capabilities.tenancy.context import current_tenant_id, tenant_context
+from terp.capabilities.tenancy.context import current_tenant_id
 
 from .test_sync import (
     _Customer, _FakeSource, _FailingPullSource, _PushSource, _page, _record,
@@ -40,7 +40,6 @@ def engine(tmp_path):
     engine = create_engine(f"sqlite:///{tmp_path / 'sync.sqlite'}")
     SQLModel.metadata.create_all(engine)
     configure_audit(AuditPolicy(), sink=persist_audit)
-    register_job_tenant_context(read=current_tenant_id, bind=tenant_context)
     yield engine
     engine.dispose()
 

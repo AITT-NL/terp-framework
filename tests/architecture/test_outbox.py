@@ -444,6 +444,54 @@ def test_worker_dead_letters_after_the_jobs_max_attempts(engine: object) -> None
     assert row.last_error.startswith("RuntimeError: always")
 
 
+def test_worker_retries_only_the_errors_the_job_names(engine: object) -> None:
+    """``retry_on`` says which errors another attempt can help with. Any other one is final,
+    so the job does not wait hours for the same answer."""
+    clock = _Clock(_T0)
+    errors = [ConnectionResetError("the other side is away"), ValueError("no such account")]
+
+    def handler(ctx, payload):  # type: ignore[no-untyped-def]
+        raise errors.pop(0)
+
+    job = JobDefinition(
+        name="docs.picky",
+        payload_schema=_OutboxDocCreate,
+        handler=handler,
+        retry=RetryPolicy(max_attempts=9, backoff_seconds=1, retry_on=(ConnectionError, TimeoutError)),
+    )
+    configure_jobs(JobCatalog([job]), queue=OutboxJobQueue())
+    _job_row(engine, "docs.picky")
+
+    worker = OutboxWorker(_bookkeeping(engine), job_session_factory=_job_sessions(engine), clock=clock)
+    assert worker.drain_once() == DrainResult(claimed=1, retried=1)  # a subclass of one it names
+    clock.now = _T0 + timedelta(seconds=5)
+    assert worker.drain_once() == DrainResult(claimed=1, dead_lettered=1)
+    with Session(engine) as session:  # type: ignore[arg-type]
+        row = session.exec(select(OutboxMessage)).one()
+    assert row.status == STATUS_DEAD_LETTERED and row.attempts == 2
+    assert row.last_error == "ValueError: no such account"
+
+
+def test_a_job_can_ask_for_its_idempotency_key(engine: object) -> None:
+    """No queue drops the second of two jobs with one key: whether it is a repeat is the
+    handler's to say, and this is what it needs for that."""
+    seen: list[str | None] = []
+
+    def handler(ctx, payload):  # type: ignore[no-untyped-def]
+        seen.append(ctx.idempotency_key)
+
+    job = JobDefinition(name="docs.keyed", payload_schema=_OutboxDocCreate, handler=handler)
+    configure_jobs(JobCatalog([job]), queue=OutboxJobQueue())
+    with Session(engine) as session:  # type: ignore[arg-type]
+        for key in ("invoice-7", "invoice-7", None):
+            enqueue(session, job=job, payload=_OutboxDocCreate(label="x"), idempotency_key=key)
+        session.commit()
+
+    worker = OutboxWorker(_bookkeeping(engine), job_session_factory=_job_sessions(engine))
+    assert worker.run().dispatched == 3
+    assert sorted(seen, key=str) == [None, "invoice-7", "invoice-7"]
+
+
 def test_worker_dead_letters_a_job_missing_from_the_catalog(engine: object) -> None:
     # the job was removed by a deploy → run_job cannot resolve it; the worker's default
     # retry budget governs the stale row (and one attempt sends it straight to the DLQ).

@@ -38,7 +38,8 @@ class NoteCreatedPayload(BaseSchema):
 NOTE_CREATED = EventDefinition(
     name="notes.note.created",
     payload_schema=NoteCreatedPayload,
-    visibility=EventVisibility.INTERNAL,
+    # A webhook sends it to receivers outside the app, so the payload is public by decision.
+    visibility=EventVisibility.PUBLIC,
 )
 
 NOTES_LIST = OperationDefinition(id="notes.list_notes", label="List every note")

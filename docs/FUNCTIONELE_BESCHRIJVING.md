@@ -272,7 +272,7 @@ router mounten + modellen aan migraties blootstellen zonder edits aan `main.py`.
 | `webhooks` | Uitgaande webhooks |
 | `mail` | E-mail versturen via één vastgelegde mailserver: versleuteld, vaste afzender, afgeleverd via de takenlaag (ADR 0150) |
 | `jobs_celery` | Achtergrondtaken (Celery) |
-| `scheduler_apscheduler` / `scheduler_celery_beat` | Geplande taken |
+| `scheduler_apscheduler` | Geplande taken |
 | `sync` | Synchronisatie-ondersteuning |
 
 ### Tenancy-strategieën
@@ -375,7 +375,9 @@ onderhoudt er meerdere.
 |---|---|
 | `terp new module <naam>` | Scaffoldt een canonieke module (map, manifest, passerende test) |
 | `terp guide [onderwerp]` | In-repo authoring-gids en recepten (bv. `terp guide ownership`), gegenereerd uit de live registry |
-| `terp inspect control-plane` | Authority-maps: welke policies/permissies gelden waar |
+| `terp inspect control-plane` | Authority-maps: welke policies/permissies gelden waar. Met `--app app.main:build` ook alle modules van de app en de limieten per pad; verder de headers, het sessiecookie en de paginagrootte |
+| `terp inspect access` | Wie bereikt welke route en welke rijen, en welke filters, sorteringen en cijfers een lijst biedt |
+| `terp inspect schema` | Tabellen, kolommen, standaardwaarden en vastgelegde regels |
 | `terp inspect jobs` | Overzicht van geregistreerde jobs |
 | `terp migrate …` | Per-pakket migratie-orkestratie (upgrade/downgrade/stamp/heads/merge) |
 | `terp jobs run/list/worker/scheduler` | Achtergrondtaken draaien en beheren |

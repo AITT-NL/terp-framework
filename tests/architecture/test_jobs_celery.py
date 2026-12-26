@@ -22,6 +22,7 @@ core ``--cov=terp`` gate (the design's §16); this file proves its correctness.
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import uuid
 from collections.abc import Iterator
 from contextvars import ContextVar
@@ -51,6 +52,7 @@ from terp.core import (
     is_durable_job_queue,
     register_job_tenant_context,
 )
+from terp.core import jobs as core_jobs
 from terp.core.audit import AuditAction, AuditRecord, bind_audit_actor, set_audit_sink
 from terp.core.jobs import active_job_queue, configure_jobs, reset_job_tenant_context
 from terp.core.scoping import (
@@ -174,8 +176,11 @@ def captured_audit() -> Iterator[list[AuditRecord]]:
 
 
 @pytest.fixture
-def tenant_scope() -> Iterator[None]:
+def tenant_scope(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """Register the synthetic tenant predicate + job tenant seam, restoring the prior set."""
+    # Put back what an installed capability registered at import, after the reset below.
+    monkeypatch.setattr(core_jobs, "_tenant_reader", core_jobs._tenant_reader)
+    monkeypatch.setattr(core_jobs, "_tenant_binder", core_jobs._tenant_binder)
     saved = registered_scope_predicates()
     reset_scope_predicates()
 
@@ -431,6 +436,18 @@ def test_execute_envelope_reraises_when_the_retry_budget_is_spent(engine: object
             attempt=2,
             job_session_factory=lambda: Session(engine),
             default_retry=RetryPolicy(),
+        )
+
+
+def test_execute_envelope_reraises_an_error_the_job_does_not_retry_on(engine: object) -> None:
+    """The first attempt of nine, and the handler's error is none the policy names."""
+    job = _failing_job(max_attempts=9)
+    picky = dataclasses.replace(job.retry, retry_on=(ConnectionError,))
+    configure_jobs(JobCatalog([dataclasses.replace(job, retry=picky)]))
+    kwargs = job_envelope_to_kwargs(JobEnvelope(name=job.name, payload={"label": "x"}))
+    with pytest.raises(RuntimeError, match="boom"):
+        _execute_envelope(
+            kwargs, attempt=1, job_session_factory=lambda: Session(engine), default_retry=RetryPolicy()
         )
 
 

@@ -96,12 +96,15 @@ class WebhookDeliveryPayload(BaseSchema):
     It carries the subscription id (the handler re-loads the live row to read the current
     target / secret — neither rides the wire), a per-attempt-stable ``delivery_id`` the
     subscriber can dedupe on, the originating event name, and the event's public ``data``.
+    *withheld* marks an event that is not declared public: it carries no ``data``, and the
+    attempt is recorded as blocked instead of sent.
     """
 
     subscription_id: uuid.UUID
     delivery_id: uuid.UUID
     event: str = Field(max_length=128)
     data: dict[str, Any] = Field(default_factory=dict)
+    withheld: bool = False
 
 
 @dataclass(frozen=True)
@@ -184,8 +187,9 @@ def deliver_webhook(ctx: JobContext, payload: WebhookDeliveryPayload) -> None:
     Runs in its own audited unit on a worker (``run_job``). A non-2xx response or a network
     error records a ``failed`` attempt and then **raises** :class:`WebhookDeliveryError`, so
     the outbox retries with backoff and dead-letters after the job's ``RetryPolicy`` budget.
-    A removed / inactive subscription, an SSRF-blocked target, or an oversized payload records
-    a terminal attempt and returns without raising (a retry could not help).
+    A removed / inactive subscription, an event that is not public, an SSRF-blocked target, or
+    an oversized payload records a terminal attempt and returns without raising (a retry could
+    not help).
     """
     try:
         subscription = _service.get(ctx.session, payload.subscription_id)
@@ -209,6 +213,19 @@ def deliver_webhook(ctx: JobContext, payload: WebhookDeliveryPayload) -> None:
             last_error="subscription is inactive",
         )
         return
+    if payload.withheld:
+        record_delivery(
+            ctx.session,
+            subscription_id=subscription.id,
+            event=payload.event,
+            outcome=OUTCOME_BLOCKED,
+            attempt=ctx.attempt,
+            last_error=(
+                "not sent: the event is not declared public. A webhook sends only an event "
+                "declared with visibility=EventVisibility.PUBLIC"
+            ),
+        )
+        return  # what the app declared does not change between attempts
 
     body = json.dumps(payload.data, separators=(",", ":"), sort_keys=True).encode("utf-8")
     if len(body) > _MAX_PAYLOAD_BYTES:

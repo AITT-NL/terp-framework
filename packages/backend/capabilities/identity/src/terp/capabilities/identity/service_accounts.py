@@ -44,6 +44,7 @@ from terp.core import (
     Principal,
 )
 
+from terp.capabilities.identity.declared_role import declared_role
 from terp.capabilities.identity.models import ServiceAccount
 from terp.capabilities.identity.schemas import (
     ServiceAccountCreate,
@@ -188,7 +189,7 @@ class ServiceAccountService(
     def _principal_from(self, account: ServiceAccount) -> Principal:
         return AuthenticatedPrincipal(
             id=account.id,
-            role=self._permission_model.role_for_rank(account.role),
+            role=declared_role(self._permission_model, account.id, account.role),
             kind=SubjectKind.SERVICE,
             token_version=account.token_version,
         )

@@ -12,6 +12,9 @@ packages (ADR 0047) with their own suites.
 
 from __future__ import annotations
 
+from datetime import UTC
+from zoneinfo import ZoneInfo
+
 import pytest
 from sqlmodel import Field, Session, create_engine
 
@@ -103,6 +106,23 @@ def test_schedule_definition_validates_name_job_and_cron() -> None:
         _schedule(cron="   ")
     with pytest.raises(TypeError, match="payload_factory must be callable"):
         _schedule(payload_factory="nope")
+
+
+def test_a_schedule_is_in_utc_unless_it_names_a_zone() -> None:
+    assert _schedule().timezone == "UTC"
+    assert _schedule().zone is UTC
+    assert _schedule(timezone="Europe/Amsterdam").zone == ZoneInfo("Europe/Amsterdam")
+
+
+@pytest.mark.parametrize(
+    "timezone",
+    ["", " ", "Amsterdam", "Europe", "Europe/Amsterdan", "../UTC", "+01:00", None, UTC, ZoneInfo("UTC")],
+    ids=repr,
+)
+def test_a_schedule_refuses_what_names_no_zone(timezone: object) -> None:
+    """Where it is written, so that no scheduler starts and then never fires it."""
+    with pytest.raises(ValueError, match="the name of a time zone, such as 'Europe/Amsterdam'"):
+        _schedule(timezone=timezone)
 
 
 # --------------------------------------------------------------------------- #

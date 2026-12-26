@@ -83,6 +83,20 @@ def _create(app_module: str, name: str, *, role: str = "editor", days: int | Non
 # --------------------------------------------------------------------------- #
 # list — the question a renewal is planned from, and the one revocation needs
 # --------------------------------------------------------------------------- #
+def test_a_credential_with_a_role_the_app_does_not_declare_is_not_issued(app_module: str) -> None:
+    said = ""
+    try:
+        said = _create(app_module, "nightly-sync", role="55")
+    except SystemExit as exc:
+        said = f"refused: {exc}"
+
+    assert said == (
+        "refused: this app declares no role with rank 55; "
+        "it declares 'viewer' (10), 'editor' (20), 'admin' (30)"
+    )
+    assert "<none>" in render_service_accounts(app_ref=app_module)
+
+
 def test_an_issued_credential_can_be_found_again(app_module: str) -> None:
     _create(app_module, "nightly-sync")
     rendered = render_service_accounts(app_ref=app_module)

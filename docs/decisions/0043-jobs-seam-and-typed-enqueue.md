@@ -1,6 +1,6 @@
 # ADR 0043 — The jobs seam: typed catalog + fail-closed `enqueue` + context-binding runner (Phase 1)
 
-- Status: Accepted
+- Status: Accepted. Amended on 2026-12-25: the tenancy capability fills the tenant seam.
 - Date: 2026-06-29
 - Phase: async/jobs design Phase 1 (the working design doc's §15, build step 1)
 - Relates to: ADR 0008 (event catalog + typed `emit` + no-op dispatcher — the seam
@@ -146,3 +146,18 @@ regression** (a job enqueued from inside an audited write / a read-only request 
 commits as its own audited unit). `tests/architecture/test_cli_jobs.py` covers the CLI.
 The vendored core mirror (`vendor/terp-core/`) includes `jobs.py` + `_internal/job_runtime.py`
 byte-exact (`test_vendored_core_unmodified`); the 100% line-coverage gate is unchanged (595 passing).
+
+## Amendment (2026-12-25): the tenancy capability fills the seam
+
+Section 2 left the tenant to a scope capability, and `terp-cap-tenancy` never registered the pair.
+The tests did so themselves, so they were green. In an app the envelope had no tenant. On the
+in-process queue the handler ran inside the request and saw its tenant anyway. On the outbox or on
+Celery it saw none: every read of a tenant's rows was empty and every write was refused.
+
+`terp.capabilities.tenancy` now calls `register_job_tenant_context(read=current_tenant_id,
+bind=tenant_context)` when it is imported, beside the reader it gives the log. An app has nothing to
+wire. `tests/architecture/test_tenancy_jobs.py` registers nothing either, and the fixtures that put a
+pair of their own in the seam put the installed one back.
+
+An envelope without a tenant binds none, so a job of a schedule or of a command runs outside every
+tenant, also when the code that runs it is inside one.

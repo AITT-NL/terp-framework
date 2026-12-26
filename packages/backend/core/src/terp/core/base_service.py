@@ -40,9 +40,9 @@ from sqlmodel.sql.expression import SelectOfScalar
 
 from terp.core import _required_values as _required_values  # judges every row the ORM writes
 from terp.core._commit_validation import commit_validation
-from terp.core._driver_errors import refusal_record
+from terp.core._driver_errors import refusal_record, refusal_sentence
 from terp.core._orm_values import _json_column_fields, _preserve_json_types
-from terp.core._service_declarations import _CONSUMED_DECLARATIONS
+from terp.core._service_declarations import refuse_wrong_declarations
 from terp.core._service_writes import _MANAGED_INPUT_COLUMNS
 from terp.core._checked_versions import note_read, own_read, refuse_other_version
 from terp.core.audit import AuditAction, audit_actor_ctx, emit_audit
@@ -78,7 +78,7 @@ from terp.core.pagination import (
     _keyset_page,
 )
 from terp.core.personal import _personal_in_flight
-from terp.core.rules import validate_row_rules, validate_rule_inputs, validate_service_inputs
+from terp.core.rules import validate_row_rules, validate_rule_inputs
 from terp.core.scoping import apply_row_scope
 from terp.core.relations import require_relation
 from terp.core._internal.session_guard import (
@@ -126,25 +126,7 @@ class BaseService(Generic[ModelT, CreateT, UpdateT]):
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
-        validate_service_inputs(cls, BaseService)
-        _CONSUMED_DECLARATIONS.update(cls.consumes_declarations)
-        inert = sorted(
-            name
-            for name in cls.__dict__.keys() & _CONSUMED_DECLARATIONS
-            if name not in cls.consumes_declarations
-        )
-        if inert:
-            names = ", ".join(repr(name) for name in inert)
-            raise TypeError(
-                f"{cls.__name__} declares {names}, which no base it inherits reads; "
-                "the declaration would be silently ignored — inherit the service "
-                "base that consumes it (e.g. EventEmittingService for 'event_map')"
-            )
-        refusal = aggregation.declaration_refusal(
-            cls.measures, cls.dimensions, cls.time_buckets, owner=cls.__name__
-        )
-        if refusal:
-            raise TypeError(refusal)
+        refuse_wrong_declarations(cls, BaseService)
 
     filterable: Sequence[FilterField] = ()
     """Columns a caller may narrow a read by — see :mod:`terp.core.filtering`.
@@ -533,10 +515,8 @@ class BaseService(Generic[ModelT, CreateT, UpdateT]):
                 held |= _personal_in_flight(session, entity)
                 if outermost:
                     session.rollback()
-                raise ConflictError(
-                    "This write conflicts with a unique or referential constraint.",
-                    log_context=refusal_record(exc, held),
-                ) from exc
+                record = refusal_record(exc, held)
+                raise ConflictError(refusal_sentence(record), log_context=record) from exc
             except ORMStaleDataError as exc:
                 # A concurrent UPDATE/DELETE changed the row since it was read, so the
                 # version_id_col match found zero rows on flush / commit. Map it to the

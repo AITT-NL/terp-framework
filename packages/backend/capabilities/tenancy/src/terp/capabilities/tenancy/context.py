@@ -7,7 +7,7 @@ import uuid
 from collections.abc import Iterator
 from contextvars import ContextVar
 
-from terp.core import AppError, register_log_tenant_reader
+from terp.core import AppError, register_job_tenant_context, register_log_tenant_reader
 
 _current_tenant: ContextVar[uuid.UUID | None] = ContextVar(
     "terp_current_tenant", default=None
@@ -48,6 +48,11 @@ def tenant_context(tenant_id: uuid.UUID | None) -> Iterator[None]:
         yield
     finally:
         _current_tenant.reset(token)
+
+
+# A job runs in the tenant that enqueued it. A worker has no request to take one from, so
+# without this pair a job of a tenant reads nothing and may write nothing.
+register_job_tenant_context(read=current_tenant_id, bind=tenant_context)
 
 
 __all__ = [

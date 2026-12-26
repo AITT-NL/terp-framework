@@ -534,6 +534,11 @@ def test_every_capability_catalog_names_every_shipped_capability(label, read, sp
     assert not missing, f"{label} does not list these shipped capabilities: {missing}"
 
 
+#: Packages that were released and are gone. The changelog names one to say what replaces it
+#: (ADR 0280); a recipe that names one sends its reader to a package that gets no release.
+_RETIRED_CAPABILITIES = frozenset({"scheduler_celery_beat"})
+
+
 def test_no_agent_surface_invents_a_capability() -> None:
     """A capability named in the docs must be a package that exists.
 
@@ -543,12 +548,20 @@ def test_no_agent_surface_invents_a_capability() -> None:
     prevent — so the guide inventing one is worse than the guide being silent.
     """
     shipped = _shipped_capabilities()
-    for label, text in _doc_surfaces().items():
+    assert not _RETIRED_CAPABILITIES & shipped, "a package that ships is not retired"
+    surfaces = _doc_surfaces() | {
+        "terp guide": "\n".join(
+            [guide(), *(guide(topic) for topic in guide_topics() if topic != "changelog")]
+        ),
+        "terp guide changelog": guide("changelog"),
+    }
+    for label, text in surfaces.items():
         named = {
             match.group(1).replace("-", "_")
             for match in re.finditer(r"terp-cap-([a-z][a-z-]*)", text)
         }
-        ghosts = sorted(named - shipped)
+        known = shipped | (_RETIRED_CAPABILITIES if label == "terp guide changelog" else set())
+        ghosts = sorted(named - known)
         assert not ghosts, f"{label} names capabilities that do not exist: {ghosts}"
 
 

@@ -10,6 +10,7 @@ the in-process architecture check so the suite spawns no npm/uv toolchains.
 from __future__ import annotations
 
 import functools
+import inspect
 import itertools
 import json
 import pathlib
@@ -26,7 +27,7 @@ _REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 _CLI_SRC = _REPO_ROOT / "packages" / "backend" / "cli" / "src"
 sys.path.insert(0, str(_CLI_SRC))
 
-from terp.cli import main, profile_ids, verify_manifest
+from terp.cli import main, profile_ids, verify_checks, verify_manifest
 from terp.cli.verify import (
     PROFILES,
     VerifyCheck,
@@ -36,6 +37,8 @@ from terp.cli.verify import (
     _run_production_readiness,
     _run_subprocess,
 )
+
+from .deployment_fixtures import seed
 
 _EXAMPLE_ROOT = _REPO_ROOT / "apps" / "example"
 
@@ -96,8 +99,14 @@ def test_every_in_process_runner_is_dispatched() -> None:
         check.runner for checks in PROFILES.values() for check in checks
     } - {"subprocess"}
     assert declared, "no in-process runners found — this test would check nothing"
+    branch = re.compile(r'check\.runner == "([a-z0-9-]+)"')
     source = (_CLI_SRC / "terp" / "cli" / "verify.py").read_text(encoding="utf-8")
-    dispatched = set(re.findall(r'check\.runner == "([a-z0-9-]+)"', source))
+    dispatched = set(branch.findall(source))
+    # The runners that live beside their checks are handed over as one set, each with a branch
+    # there; "rules" is the function's last line, which reads the check's id.
+    named = getattr(verify_checks, "NAMED_RUNNERS", frozenset())
+    if "check.runner in NAMED_RUNNERS" in source:
+        dispatched |= named & ({"rules"} | set(branch.findall(inspect.getsource(verify_checks.run_named_check))))
     missing = sorted(declared - dispatched)
     assert not missing, (
         f"{missing} declare an in-process runner that nothing dispatches. The chain's "
@@ -169,6 +178,10 @@ def test_the_full_profile_is_the_template_ci_surface() -> None:
         "production-readiness",
         "architecture",
         "backend-tests",
+        # ...and does every read of the app open, with nothing saved and with example rows? A
+        # test asks what somebody thought of; a list that answers 500 for everybody passes the
+        # type check, the rules and every test that does not ask for it (ADR 0257).
+        "backend-reads",
         # ...and could those tests have failed on the lines this change writes? A change
         # may not add a mutant no test notices (ADR 0232): coverage says a line ran, this
         # says a test would see it change. Its TypeScript half asks the same of the
@@ -182,6 +195,10 @@ def test_the_full_profile_is_the_template_ci_surface() -> None:
         # had a boundary the claim did not cover. No workflow change propagates it:
         # the template's CI runs `terp verify --profile full` and delegates the list.
         "package-boundaries",
+        # Does a call leave out an argument its function needs? The TypeScript half has its
+        # type check; a Python call that cannot work was found by whoever pressed the button
+        # (ADR 0256). Only calls that fail whenever they run, never the types in general.
+        "backend-calls",
         # Is every distribution the app imports one it declares? No Terp rule can
         # answer it — the import-name to distribution-name mapping needs installed
         # metadata — so it is delegated to deptry, and it is BLOCKING here rather
@@ -230,6 +247,7 @@ def test_the_full_profile_is_the_template_ci_surface() -> None:
         # skips with a note rather than turning red on upgrade -- but an app that
         # declares the script and cannot run it is a failure, not a skip.
         "frontend-tests",
+        "frontend-screens",
         "frontend-build",
     }
 
@@ -939,7 +957,6 @@ _SCHEDULER = """\
 
 _OUTBOX = "terp.capabilities.outbox"
 _CELERY_JOBS = "terp.capabilities.jobs_celery"
-_CELERY_BEAT = "terp.capabilities.scheduler_celery_beat"
 _APSCHEDULER = "terp.capabilities.scheduler_apscheduler"
 
 
@@ -1008,21 +1025,16 @@ def test_a_declared_job_with_no_worker_in_the_profile_fails_the_gate(
 def test_a_declared_schedule_with_no_scheduler_in_the_profile_fails_the_gate(
     tmp_path: pathlib.Path,
     fresh_control_plane_import: None,
-    engines: Callable[..., None],
+    engines: None,
 ) -> None:
-    engines(_OUTBOX, _APSCHEDULER, _CELERY_BEAT)
     _write_control_plane(tmp_path, _SCHEDULED_PLANE)
     _write_prod_profile(tmp_path, _PROFILE_WITHOUT_WORK + _WORKER)
     exit_code, output = _run_production_readiness(tmp_path)
     assert exit_code == 1, output
     assert "schedules: the control plane declares 1 schedule(s) (nightly.run)" in output, output
-    assert "runs `terp jobs scheduler` or Celery beat, so no declared schedule ever fires" in output
+    assert "runs `terp jobs scheduler`, so no declared schedule ever fires" in output
     assert 'command: ["terp", "jobs", "scheduler"]' in output and '"role": "scheduler"' in output
-    assert (
-        "Or run Celery beat as a service: `celery -A <your celery app> beat`, with a Celery "
-        "worker to run its ticks, `celery -A <your celery app> worker` (or both in one "
-        "service, `celery -A <your celery app> worker -B`)." in output
-    ), output
+    assert "Celery" not in output, "one engine fires schedules (ADR 0280)"
     assert "jobs: " not in output, "the worker is there"
 
 
@@ -1039,42 +1051,31 @@ _FORMS = {
     "drain-under-a-restart-policy": (
         'command: ["terp", "jobs", "worker"]\n    deploy:\n      restart_policy: {}'
     ),
-    "celery-worker-with-beat": 'command: ["celery", "-A", "app.celery_app", "worker", "-B"]',
+    "celery-worker": 'command: ["celery", "-A", "app.celery_app", "worker"]',
 }
 
 
-@pytest.mark.parametrize(
-    ("worker", "scheduler"),
-    [
-        *((form, 'command: ["terp", "jobs", "scheduler"]') for form in _FORMS.values()),
-        (_FORMS["celery-worker-with-beat"], 'command: ["sleep", "infinity"]'),
-        (
-            'command: ["celery", "-A", "app.celery_app", "worker"]',
-            'command: ["celery", "-A", "app.celery_app", "beat"]',
-        ),
-    ],
-    ids=[*_FORMS, "celery-worker-runs-beat", "celery-beat"],
-)
+@pytest.mark.parametrize("worker", _FORMS.values(), ids=_FORMS)
 def test_a_profile_that_runs_the_declared_work_passes(
     tmp_path: pathlib.Path,
     fresh_control_plane_import: None,
     engines: Callable[..., None],
     worker: str,
-    scheduler: str,
 ) -> None:
     """Every form that runs the work counts: the generated argument list, `uv run`, an
     entrypoint, a shell loop older profiles wrapped around a single drain (read for its
     words: what a shell really runs is a residual), a path-qualified executable, a drain
     Compose restarts (`restart`, or a `restart_policy`, whose condition defaults to `any`),
-    and the Celery engines the jobs seam ships, where their capabilities are installed. A
-    green over any of them says what it judged."""
-    engines(_OUTBOX, _CELERY_JOBS, _APSCHEDULER, _CELERY_BEAT)
+    and a Celery worker, where the Celery jobs capability is installed: `terp jobs scheduler`
+    fires the schedules of an app on Celery too (ADR 0280). A green over any of them says what
+    it judged."""
+    engines(_OUTBOX, _CELERY_JOBS, _APSCHEDULER)
     _write_control_plane(tmp_path, _SCHEDULED_PLANE)
     _write_prod_profile(
         tmp_path,
         _PROFILE_WITHOUT_WORK
         + f"  worker:\n    image: app-backend\n    {worker}\n"
-        + f"  scheduler:\n    image: app-backend\n    {scheduler}\n",
+        + _SCHEDULER,
     )
     exit_code, output = _run_production_readiness(tmp_path)
     assert exit_code == 0, output
@@ -1205,8 +1206,8 @@ def test_the_worker_asked_for_follows_the_installed_engine(
 def test_a_scheduler_without_its_engine_is_a_red(
     tmp_path: pathlib.Path, fresh_control_plane_import: None, engines: Callable[..., None]
 ) -> None:
-    """`terp jobs scheduler` with a declared schedule and neither engine stops at start, and
-    a restart policy makes that a loop: the service is there, the schedules never fire."""
+    """`terp jobs scheduler` with a declared schedule and no engine stops at start, and a
+    restart policy makes that a loop: the service is there, the schedules never fire."""
     engines(_OUTBOX)
     _write_control_plane(tmp_path, _SCHEDULED_PLANE)
     _write_prod_profile(tmp_path, _PROFILE_WITHOUT_WORK + _WORKER + _SCHEDULER)
@@ -1227,136 +1228,49 @@ _BEAT = """\
     command: ["celery", "-A", "app.celery_app", "beat"]
 """
 
-_CELERY_WORKER = """\
-  celery-worker:
-    image: app-backend
-    command: ["celery", "-A", "app.celery_app", "worker"]
-"""
-
 
 @pytest.mark.parametrize(
-    ("installed", "services", "said", "unsaid"),
+    ("installed", "services", "said"),
     [
-        (
-            (_OUTBOX, _CELERY_BEAT),
-            _WORKER + _SCHEDULER,
-            [
-                "no service in docker-compose.prod.yml runs Celery beat, so no declared",
-                "Run Celery beat as a service: `celery -A <your celery app> beat`, with a "
-                "Celery worker to run its ticks, `celery -A <your celery app> worker`",
-            ],
-            ["stops at start", 'command: ["terp", "jobs", "scheduler"]', "uv add"],
-        ),
-        *(
-            (
-                (_OUTBOX, _CELERY_BEAT),
-                _WORKER + _SCHEDULER + beat,
-                [
-                    "schedules: docker-compose.prod.yml runs Celery beat for 1 declared "
-                    "schedule(s) (nightly.run) and no Celery worker, so nothing runs the ticks "
-                    "beat publishes, and nothing at boot says so",
-                    "`celery -A <your celery app> worker`, or run beat inside it, "
-                    "`celery -A <your celery app> worker -B`.",
-                ],
-                ["runs the worker and the scheduler"],
-            )
-            for beat in (
-                _BEAT,
-                _BEAT.replace('"app.celery_app"', '"worker.celery"'),
-                _BEAT.replace('"-A", "app.celery_app"', '"--app=worker.celery"'),
-            )
-        ),
-        (
-            (_OUTBOX, _CELERY_BEAT),
-            _WORKER + _SCHEDULER + _CELERY_WORKER.replace('"app.celery_app"', '"beat.app"'),
-            ["no service in docker-compose.prod.yml runs Celery beat, so no declared"],
-            [],
-        ),
-        ((_OUTBOX, _CELERY_BEAT), _WORKER + _SCHEDULER + _BEAT + _CELERY_WORKER, None, []),
-        (
-            (_OUTBOX, _CELERY_BEAT),
-            _WORKER
-            + _SCHEDULER
-            + '  celery:\n    image: app-backend\n    command: ["celery", "-A", "x", "worker", "-B"]\n',
-            None,
-            [],
-        ),
-        (
-            (_OUTBOX, _CELERY_BEAT),
-            _WORKER
-            + _SCHEDULER
-            + '  celery:\n    image: app-backend\n    command: sh -c "celery -A x worker --beat"\n',
-            None,
-            [],
-        ),
-        (
-            (_OUTBOX, _CELERY_BEAT),
-            _WORKER
-            + _SCHEDULER
-            + '  celery:\n    image: app-backend\n'
-            '    command: ["sh", "-c", "celery -A x beat & celery -A x worker"]\n',
-            None,
-            [],
-        ),
         (
             (_OUTBOX,),
             _WORKER,
-            [
-                "runs `terp jobs scheduler`, so no declared schedule ever fires",
-                "Install terp-cap-scheduler-apscheduler (`uv add terp-cap-scheduler-apscheduler`),"
-                ' then add a service on the backend image with `command: ["terp", "jobs", '
-                '"scheduler"]`',
-            ],
-            ["Celery beat"],
+            "Install terp-cap-scheduler-apscheduler (`uv add terp-cap-scheduler-apscheduler`), "
+            'then add a service on the backend image with `command: ["terp", "jobs", '
+            '"scheduler"]`',
         ),
         (
             (_OUTBOX, _APSCHEDULER),
             _WORKER + _BEAT,
-            ["runs `terp jobs scheduler`, so no declared schedule ever fires"],
-            ["Celery beat as a service"],
+            'Add a service on the backend image with `command: ["terp", "jobs", "scheduler"]`',
+        ),
+        (
+            (_OUTBOX, _APSCHEDULER),
+            _WORKER + _BEAT.replace('"beat"]', '"worker", "-B"]'),
+            'Add a service on the backend image with `command: ["terp", "jobs", "scheduler"]`',
         ),
     ],
-    ids=[
-        "beat-installed-and-only-the-idle-scheduler",
-        "beat-runs-with-no-celery-worker-for-its-ticks",
-        "an-app-named-worker-runs-beat-alone",
-        "an-app-option-named-worker-runs-beat-alone",
-        "an-app-named-beat-runs-a-worker-alone",
-        "beat-and-a-celery-worker-run",
-        "a-worker-with-beat-inside-runs-both",
-        "a-shell-string-worker-with-beat-runs-both",
-        "a-shell-string-starts-beat-and-a-worker",
-        "neither-engine-and-no-scheduler",
-        "beat-runs-but-its-capability-is-not-installed",
-    ],
+    ids=["no-engine-and-no-scheduler", "an-app-s-own-beat", "a-worker-with-beat-inside"],
 )
-def test_the_scheduler_asked_for_follows_the_installed_engine(
+def test_only_terp_jobs_scheduler_fires_a_declared_schedule(
     tmp_path: pathlib.Path,
     fresh_control_plane_import: None,
     engines: Callable[..., None],
     installed: tuple[str, ...],
     services: str,
-    said: list[str] | None,
-    unsaid: list[str],
+    said: str,
 ) -> None:
-    """With only the Celery beat capability, the schedules fire on beat and the template's
-    `terp jobs scheduler` idles: beat is asked for, with a Celery worker to run the ticks it
-    publishes, and that scheduler neither counts nor reds. With neither engine, the remedy
-    starts with installing one, so following it ends green; a beat service counts only
-    where its capability is installed."""
+    """Without the engine, the remedy starts with installing it, so following it ends green.
+    Celery beat, as a service or inside a worker, knows nothing of the control plane's schedules
+    (ADR 0280), so it does not count."""
     engines(*installed)
     _write_control_plane(tmp_path, _SCHEDULED_PLANE)
     _write_prod_profile(tmp_path, _PROFILE_WITHOUT_WORK + services)
     exit_code, output = _run_production_readiness(tmp_path)
-    if said is None:
-        assert exit_code == 0, output
-        assert output.endswith("runs the worker and the scheduler"), output
-        return
     assert exit_code == 1, output
-    for fragment in said:
-        assert fragment in output, (fragment, output)
-    for fragment in unsaid:
-        assert fragment not in output, (fragment, output)
+    assert "runs `terp jobs scheduler`, so no declared schedule ever fires" in output, output
+    assert said in output, output
+    assert "beat" not in output, output
 
 
 def test_a_long_list_of_declared_work_is_capped(
@@ -1449,6 +1363,58 @@ def test_the_runtime_role_overlay_names_only_services_the_profile_defines(
             "or point the overlay at your own service names and remove its entries for "
             "services you do not run" in output
         )
+
+
+def _declare_profile(root: pathlib.Path, file: str, *overrides: str) -> None:
+    declaration = seed()
+    declaration["compose"] = {"file": file, **({"overrides": list(overrides)} if overrides else {})}
+    (root / "deployment.json").write_text(json.dumps(declaration), encoding="utf-8")
+
+
+def test_a_worker_in_a_declared_override_counts(
+    tmp_path: pathlib.Path, fresh_control_plane_import: None, engines: None
+) -> None:
+    """`deployment.json` says which files a deploy merges. The check read the first one only,
+    and asked for a worker that runs."""
+    _write_control_plane(tmp_path, _READY_PLANE)
+    _write_prod_profile(tmp_path, _PROFILE_WITHOUT_WORK)
+    (tmp_path / "compose.jobs.yml").write_text("services:\n" + _WORKER, encoding="utf-8")
+    _declare_profile(tmp_path, "docker-compose.prod.yml", "compose.jobs.yml")
+    exit_code, output = _run_production_readiness(tmp_path)
+    assert exit_code == 0, output
+    assert output.endswith("docker-compose.prod.yml + compose.jobs.yml runs the worker"), output
+
+
+def test_a_declared_profile_of_another_name_is_judged(
+    tmp_path: pathlib.Path, fresh_control_plane_import: None, engines: None
+) -> None:
+    """Without the template's file it was a note that nothing was judged, over an app whose
+    declaration names the file."""
+    _write_control_plane(tmp_path, _READY_PLANE)
+    (tmp_path / "compose.live.yml").write_text(_PROFILE_WITHOUT_WORK, encoding="utf-8")
+    _declare_profile(tmp_path, "compose.live.yml")
+    exit_code, output = _run_production_readiness(tmp_path)
+    assert exit_code == 1, output
+    assert output.startswith("compose.live.yml would not run this app as declared")
+    assert "no service in compose.live.yml runs `terp jobs worker --forever`" in output, output
+
+    (tmp_path / "compose.live.yml").unlink()
+    exit_code, output = _run_production_readiness(tmp_path)
+    assert exit_code == 1, output
+    assert 'cannot be established: "compose.live.yml" does not exist' in output, output
+
+
+def test_the_runtime_role_overlay_does_not_define_what_it_names(
+    tmp_path: pathlib.Path, fresh_control_plane_import: None, engines: None
+) -> None:
+    """Also when the declaration lists it as an override, which puts it in the profile."""
+    _write_control_plane(tmp_path, _IDLE_PLANE)
+    _write_prod_profile(tmp_path, _PROFILE_WITHOUT_WORK)
+    (tmp_path / "compose.runtime-role.yml").write_text(_OVERLAY, encoding="utf-8")
+    _declare_profile(tmp_path, "docker-compose.prod.yml", "compose.runtime-role.yml")
+    exit_code, output = _run_production_readiness(tmp_path)
+    assert exit_code == 1, output
+    assert "compose.runtime-role.yml names `worker`, `scheduler`" in output, output
 
 
 def test_no_profile_leaves_the_process_half_to_the_deploy_tool_as_a_note(
@@ -3262,8 +3228,7 @@ def test_dependency_hygiene_is_blocking_and_lane_less() -> None:
     for profile in ("full", "release"):
         assert "dependency-hygiene" in {check.id for check in PROFILES[profile]}
     assert "dependency-hygiene" not in {check.id for check in PROFILES["quick"]}, (
-        "quick is static enforcement over source; this one needs a resolved "
-        "environment to map an import name to a distribution"
+        "whether every import is declared is a question for shipping, not for every turn"
     )
     for _lane, _requirement, check_ids in ASSURANCE_LANES:
         assert "dependency-hygiene" not in check_ids
@@ -3349,9 +3314,9 @@ def test_verify_frontend_tests_only_skips_an_app_that_never_wired_a_suite(
 def test_a_declared_suite_with_no_test_files_yet_is_a_note_not_a_red(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
-    """A freshly generated app declares `vitest run` and has no test file until its first
-    module, and vitest answers that with exit code 1. The README calls that checkout
-    gate-green, so the check must too -- while keeping vitest's own words in the output."""
+    """An app from before the template came with a test declares `vitest run` and has no test
+    file until its first module, and vitest answers that with exit code 1. The README called that
+    checkout gate-green, so the check must too -- while keeping vitest's own words in the output."""
     import terp.cli.verify as verify_module
 
     frontend = tmp_path / "frontend"
@@ -3643,7 +3608,7 @@ def test_the_dependency_hygiene_runner_is_reached_through_the_dispatch(
         lambda root: (0, "note: reached the runner"),
     )
     monkeypatch.setitem(
-        PROFILES, "quick", (verify_module._DEPENDENCY_HYGIENE,)
+        PROFILES, "quick", (verify_module.DEPENDENCY_HYGIENE,)
     )
     with pytest.raises(SystemExit) as excinfo:
         main(["verify", "--profile", "quick", "--root", str(tmp_path), "--format", "json"])

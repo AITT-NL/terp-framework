@@ -3,7 +3,9 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { useEffect } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { Authorized } from "./Authorized";
 import { ResourceList } from "./ResourceList";
+import type { ResourceListProps } from "./ResourceList";
 import { ApiError } from "./unwrap";
 import { TerpProvider, useAuth } from "./TerpProvider";
 import type { Resource } from "./useResource";
@@ -28,14 +30,22 @@ function LogInOnMount() {
   return null;
 }
 
-function editorFetch() {
+function sessionFetch(user: object) {
   return vi.fn<typeof fetch>(async (input) => {
     const url = (input as Request).url;
     if (url.endsWith("/api/v1/auth/login")) {
       return jsonResponse({ access_token: "t", token_type: "bearer" });
     }
-    return jsonResponse({ id: "1", email: "editor@example.com", role_rank: 20, role_name: "editor" });
+    return jsonResponse({ id: "1", email: "someone@example.com", role_name: "someone", ...user });
   });
+}
+
+function editorFetch() {
+  return sessionFetch({ role_rank: 20 });
+}
+
+function Who() {
+  return <p>{useAuth().currentUser()?.email}</p>;
 }
 
 type Row = { id: string; label: string };
@@ -266,5 +276,71 @@ describe("ResourceList", () => {
     await waitFor(() => expect(screen.getByText("custom-create-form")).toBeInTheDocument());
     // The default single-field "Add" form is not rendered when renderCreate is supplied.
     expect(screen.queryByRole("button", { name: "Add" })).not.toBeInTheDocument();
+  });
+
+  // The same question as <Authorized>: the rank somebody has in the module, the action and the permission.
+  const editor = { role_rank: 20 };
+  const editorInThings = { role_rank: 10, module_ranks: { things: 20 } };
+  const adminInThings = { role_rank: 10, module_ranks: { things: 30 } };
+  const approver = { ...editor, permissions: ["things.approve"] };
+  type Asks = Pick<ResourceListProps<Row>, "module" | "action" | "permission">;
+  const cases: { who: string; user: object; asks: Asks; shown: boolean }[] = [
+    { who: "somebody who edits in its module", user: editorInThings, asks: { module: "things" }, shown: true },
+    { who: "somebody who edits in another module", user: editorInThings, asks: { module: "others" }, shown: false },
+    { who: "an editor of the app", user: editor, asks: { module: "things" }, shown: true },
+    { who: "an editor, where an admin writes", user: editor, asks: { module: "things", action: "admin" }, shown: false },
+    { who: "an admin of its module, where an admin writes", user: adminInThings, asks: { module: "things", action: "admin" }, shown: true },
+    { who: "an editor without its permission", user: editor, asks: { permission: "things.approve" }, shown: false },
+    { who: "an editor with its permission", user: approver, asks: { permission: "things.approve" }, shown: true },
+    { who: "a viewer with its permission", user: { ...approver, role_rank: 10 }, asks: { permission: "things.approve" }, shown: false },
+  ];
+  it.each(cases)("asks for the right it is given: $who", async ({ user, asks, shown }) => {
+    vi.stubGlobal("fetch", sessionFetch(user));
+    const list = { resource: fakeResource({ items: [{ id: "1", label: "Alpha" }] }), renderItem: () => null, ...asks };
+    render(
+      <TerpProvider baseUrl="https://api.test">
+        <LogInOnMount />
+        <Who />
+        <ResourceList {...list} createPlaceholder="New thing" />
+        <ResourceList {...list} renderCreate={() => <span>custom form</span>} />
+        <ResourceList {...list} renderActions={() => <span>archive</span>} />
+      </TerpProvider>,
+    );
+    await screen.findByText("someone@example.com");
+    expect({
+      form: screen.queryByPlaceholderText("New thing") !== null,
+      custom: screen.queryByText("custom form") !== null,
+      row: screen.queryByText("archive") !== null,
+    }).toEqual({ form: shown, custom: shown, row: shown });
+  });
+
+  // A list that is given nothing, as before.
+  it.each([
+    { who: "an editor", user: { role_rank: 20 }, form: true, admin: false, module: true },
+    { who: "a viewer who edits in the module", user: { role_rank: 10, module_ranks: { things: 20 } }, form: false, admin: false, module: true },
+  ])("asks for the app-wide role only, for $who", async ({ user, form, admin, module }) => {
+    vi.stubGlobal("fetch", sessionFetch(user));
+    render(
+      <TerpProvider baseUrl="https://api.test">
+        <LogInOnMount />
+        <Who />
+        <ResourceList
+          resource={fakeResource({ items: [{ id: "1", label: "Alpha" }] })}
+          renderCreate={() => <span>create</span>}
+          renderActions={() => (
+            <>
+              <span>archive</span>
+              <Authorized action="admin"><span>remove</span></Authorized>
+            </>
+          )}
+          renderItem={() => <Authorized action="write" module="things"><span>edit</span></Authorized>}
+        />
+      </TerpProvider>,
+    );
+    await screen.findByText("someone@example.com");
+    const shown = (text: string) => screen.queryByText(text) !== null;
+    expect({ form: shown("create"), row: shown("archive"), admin: shown("remove"), module: shown("edit") }).toEqual({
+      form, row: form, admin, module,
+    });
   });
 });

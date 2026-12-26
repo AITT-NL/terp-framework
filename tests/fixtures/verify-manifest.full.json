@@ -96,7 +96,9 @@
       "category": "architecture",
       "command": "terp verify --only deploy-safety",
       "scope": [
-        "docker-compose.prod.yml"
+        "deployment.json",
+        "**/*.yml",
+        "**/*.yaml"
       ]
     },
     {
@@ -105,8 +107,9 @@
       "command": "terp verify --only production-readiness",
       "scope": [
         "control_plane/**/*.py",
-        "docker-compose.prod.yml",
-        "compose.runtime-role.yml",
+        "deployment.json",
+        "**/*.yml",
+        "**/*.yaml",
         "pyproject.toml",
         "uv.lock"
       ]
@@ -131,6 +134,16 @@
       ]
     },
     {
+      "id": "backend-calls",
+      "category": "build",
+      "command": "terp verify --only backend-calls",
+      "scope": [
+        "**/*.py",
+        "pyproject.toml",
+        "uv.lock"
+      ]
+    },
+    {
       "id": "dependency-hygiene",
       "category": "architecture",
       "command": "uv run deptry .",
@@ -141,30 +154,14 @@
       ]
     },
     {
-      "id": "backend-tests",
+      "id": "backend-reads",
       "category": "backend-tests",
-      "command": "uv run pytest",
+      "command": "terp verify --only backend-reads",
       "scope": [
         "app/**",
-        "control_plane/**",
-        "tests/**",
-        "conformance/**"
-      ]
-    },
-    {
-      "id": "diff-mutation",
-      "category": "backend-tests",
-      "command": "terp verify --profile full --only diff-mutation",
-      "scope": [
-        "**"
-      ]
-    },
-    {
-      "id": "frontend-diff-mutation",
-      "category": "frontend-tests",
-      "command": "terp verify --profile full --only frontend-diff-mutation",
-      "scope": [
-        "**"
+        "**/*.py",
+        "pyproject.toml",
+        "uv.lock"
       ]
     },
     {
@@ -207,14 +204,6 @@
       "id": "decisions",
       "category": "architecture",
       "command": "terp verify --profile full --only decisions",
-      "scope": [
-        "**"
-      ]
-    },
-    {
-      "id": "decision-examples",
-      "category": "backend-tests",
-      "command": "terp verify --profile full --only decision-examples",
       "scope": [
         "**"
       ]
@@ -309,6 +298,34 @@
       ]
     },
     {
+      "id": "frontend-build",
+      "category": "build",
+      "command": "npm --prefix frontend run build",
+      "scope": [
+        "frontend/**",
+        "app/**"
+      ]
+    },
+    {
+      "id": "backend-tests",
+      "category": "backend-tests",
+      "command": "uv run pytest",
+      "scope": [
+        "app/**",
+        "control_plane/**",
+        "tests/**",
+        "conformance/**"
+      ]
+    },
+    {
+      "id": "decision-examples",
+      "category": "backend-tests",
+      "command": "terp verify --profile full --only decision-examples",
+      "scope": [
+        "**"
+      ]
+    },
+    {
       "id": "frontend-tests",
       "category": "frontend-tests",
       "command": "npm --prefix frontend test",
@@ -318,12 +335,31 @@
       ]
     },
     {
-      "id": "frontend-build",
-      "category": "build",
-      "command": "npm --prefix frontend run build",
+      "id": "frontend-screens",
+      "category": "frontend-tests",
+      "command": "terp verify --profile full --only frontend-screens",
       "scope": [
         "frontend/**",
-        "app/**"
+        "app/**",
+        "**/*.py",
+        "pyproject.toml",
+        "uv.lock"
+      ]
+    },
+    {
+      "id": "diff-mutation",
+      "category": "backend-tests",
+      "command": "terp verify --profile full --only diff-mutation",
+      "scope": [
+        "**"
+      ]
+    },
+    {
+      "id": "frontend-diff-mutation",
+      "category": "frontend-tests",
+      "command": "terp verify --profile full --only frontend-diff-mutation",
+      "scope": [
+        "**"
       ]
     }
   ],
@@ -342,6 +378,11 @@
       "id": "test-efficacy",
       "reason": "`no_empty_tests` and `modules_ship_tests` check that tests EXIST. Whether a test would FAIL if the code were wrong is asked by the full and release profiles (`diff-mutation`, `frontend-diff-mutation`), and only of the lines a change writes: not of older code, of a route handler or another decorated function, or of the wording of a text",
       "instead": "run `terp verify --profile full`; put logic in what a handler calls; assert a text that matters"
+    },
+    {
+      "id": "python-types",
+      "reason": "Python types are not checked in general. `backend-calls` finds a call that leaves out, repeats or invents an argument, and not a wrong type of argument or a schema made without a required field: most of what a type checker says of an app on SQLModel is no mistake (ADR 0256)",
+      "instead": "a test that runs the line: `terp guide testing`"
     }
   ]
 }

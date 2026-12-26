@@ -26,6 +26,7 @@ from terp.cli.profiles import DEFAULT_PROFILE, ModuleProfile, get_profile
 from terp.cli.scaffold_access_test import access_test
 from terp.cli.scaffold_authority import plan_authority
 from terp.cli.scaffold_frontend import frontend_files
+from terp.cli.scaffold_rules import RuleComments, manifest_rules, service_rules, table_rule
 from terp.core.decisions import DecisionLevel
 
 
@@ -88,7 +89,10 @@ def _table_name(name: str, registered: bool = False) -> str:
     return name + "__" + "_".join(part for part in table.split("_") if part)
 
 
-def _models_py(model: str, name: str, profile: ModuleProfile, registered: bool = False) -> str:
+def _models_py(
+    model: str, name: str, profile: ModuleProfile, level: DecisionLevel, registered: bool = False,
+    comments: RuleComments = RuleComments.TODAY,
+) -> str:
     core_imports = ", ".join(("BaseTable", *sorted((*profile.core_model_mixins, "RowAccess"))))
     extra_imports = "".join(f"{line}\n" for line in profile.model_import_lines)
     bases = ", ".join(("BaseTable", *profile.model_mixins))
@@ -115,7 +119,7 @@ class {model}({bases}, table=True):
     # in `terp guide ownership`. Test link mutations and cross-tenant denials too.
 {_row_access_py(profile)}
     name: str = Field(max_length=200, index=True)
-'''
+{table_rule(name, level, comments)}'''
 
 
 def _schemas_py(model: str) -> str:
@@ -158,7 +162,10 @@ class {model}Read(BaseSchema):
 '''
 
 
-def _service_py(model: str, name: str, package: str, profile: ModuleProfile) -> str:
+def _service_py(
+    model: str, name: str, package: str, profile: ModuleProfile, level: DecisionLevel,
+    comments: RuleComments = RuleComments.TODAY,
+) -> str:
     base = profile.service_base
     return f'''\
 """``{name}`` service — CRUD is inherited from ``{base}`` (audited, OCC, scoped).
@@ -176,7 +183,7 @@ from {package}.modules.{name}.schemas import {model}Create, {model}Update
 
 class {model}Service({base}[{model}, {model}Create, {model}Update]):
     model = {model}
-'''
+{service_rules(level, comments)}'''
 
 
 def _router_py(model: str, name: str, package: str, registered: bool) -> str:
@@ -247,34 +254,13 @@ _service = {model}Service()
 '''
 
 
-#: What the manifest says at each level (ADR 0233), and the comment that teaches it.
-_DECISIONS = {
-    DecisionLevel.DECLARATION_FIRST: (
-        "Decisions()",
-        "Declaration-first (`terp guide business-rules`). For example, on a table with\n"
-        "    # a decimal discount_pct, import Invariant, Rules and col from terp.core in models.py.\n"
-        "    # rules: ClassVar[Rules] = Rules(\n"
-        '    #     Invariant("quotes.discount", col("discount_pct") <= 25, says="Discounts cannot exceed 25%."),\n'
-        "    # )\n"
-        '    # List each rule ID here as in Decisions("quotes.discount"). Use Custom(...) for code decisions.',
-    ),
-    DecisionLevel.SELECTIVE: (
-        "Decisions.selective()",
-        "Selective (`terp guide business-rules`): declared rules and code, with no claim that\n"
-        "    # the rules are all of its logic. Decisions(...) names each decision instead.",
-    ),
-    DecisionLevel.CODE_ONLY: (
-        "Decisions.code_only()",
-        "Code-only (`terp guide business-rules`): its business logic is reviewed in its code,\n"
-        "    # and its tables declare no rule.",
-    ),
-}
-
-
-def _module_py(name: str, package: str, profile: ModuleProfile, level: DecisionLevel, registered: bool = False) -> str:
+def _module_py(
+    name: str, package: str, profile: ModuleProfile, level: DecisionLevel, registered: bool = False,
+    comments: RuleComments = RuleComments.TODAY,
+) -> str:
     model = _model_name(name)
     core_imports = ", ".join(sorted((*profile.policy_imports, "Decisions")))
-    expression, comment = _DECISIONS[level]
+    expression, comment = manifest_rules(level, comments)
     imports = (
         f"from terp.core.module_names import ModuleOwnership\nfrom control_plane.modules import {name} as registry\n"
         if registered else ""
@@ -347,9 +333,9 @@ def _files(name: str, package: str, profile: ModuleProfile, level: DecisionLevel
     model = _model_name(name)
     return {
         "__init__.py": "",
-        "models.py": _models_py(model, name, profile, registered),
+        "models.py": _models_py(model, name, profile, level, registered),
         "schemas.py": _schemas_py(model),
-        "service.py": _service_py(model, name, package, profile),
+        "service.py": _service_py(model, name, package, profile, level),
         "router.py": _router_py(model, name, package, registered),
         "module.py": _module_py(name, package, profile, level, registered),
     }
@@ -428,7 +414,8 @@ def new_module(
         if not path.exists():
             files[path] = text
     if emit_frontend:
-        for filename, text in frontend_files(name, _pascal(name), _model_name(name)).items():
+        screens = frontend_files(name, _pascal(name), _model_name(name), module_profile.write_action)
+        for filename, text in screens.items():
             files[frontend_destination / filename] = text
     try:
         apply_files(root_path, {p: text.encode() for p, text in files.items()},

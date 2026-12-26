@@ -11,7 +11,8 @@ from terp.cli.filter_view import catalog
 from terp.cli.order_view import messages, render
 from terp.cli.profiles import PROFILES
 from terp.cli.proposal import _need, review, shapes, stock_schemas
-from terp.cli.scaffold_frontend import frontend_files
+from terp.cli.scaffold_frontend import frontend_files, list_gate
+from terp.cli.scaffold_rules import RuleComments
 from terp.core.decisions import DecisionLevel
 
 
@@ -154,7 +155,6 @@ def propose(args):
     model, pascal = scaffold._model_name(name), scaffold._pascal(name)
     profile = PROFILES["tenant-private"]
     view, form = pascal + "List", pascal + "CreateForm"
-    stock = frontend_files(name, pascal, model)
     screens = (form + ".tsx", form + ".test.tsx", view + ".tsx", view + ".test.tsx")
     paths = [
         initial[0],
@@ -176,31 +176,38 @@ def propose(args):
 
     def edit(before):
         history, manifest, service, router, routes, title = before[:6]
-        # The module and router must agree on whether the app registers the module.
-        shape = [
-            registered
-            for registered in shapes(name)
-            if router == scaffold._router_py(model, name, "app", registered)
-            and any(
-                manifest == scaffold._module_py(name, "app", profile, level, registered)
+        listing = before[10]
+        # The module and router must agree on whether the app registers the module,
+        # and the module, table and service on its decision level and on the release whose
+        # comments they have. A code-only module has the same text in both, so its list says
+        # which one wrote it: today's names its module.
+        shape = next(
+            (
+                (level, registered, comments)
                 for level in DecisionLevel
-            )
-        ]
+                for registered in shapes(name)
+                for comments in RuleComments
+                if router == scaffold._router_py(model, name, "app", registered)
+                and manifest == scaffold._module_py(name, "app", profile, level, registered, comments)
+                and service == scaffold._service_py(model, name, "app", profile, level, comments)
+                and list_gate(name, profile.write_action, comments) in listing
+            ),
+            None,
+        )
+        _need(shape is not None, "custom")
+        level, registered, comments = shape
+        stock = frontend_files(name, pascal, model, profile.write_action, comments)
         _need(
-            shape
-            and service == scaffold._service_py(model, name, "app", profile)
-            and routes == stock["module.tsx"]
-            and title == stock["title.ts"],
+            routes == stock["module.tsx"] and title == stock["title.ts"],
             "custom",
         )
-        (registered,) = shape
         table = scaffold._table_name(name, registered)
         _check_initial(history, table, parent)
         migration = _MIGRATION.format(table=table, parent=parent, revision=revision)
         language, translated = catalog(
             name, before[12] if localized else None, messages_for=messages
         )
-        models = scaffold._models_py(model, name, profile, registered)
+        models = scaffold._models_py(model, name, profile, level, registered, comments)
         schemas = next(
             (
                 source
@@ -215,7 +222,10 @@ def propose(args):
             models
             + "    order_number: str | None = Field(default=None, max_length=64)\n",
             _schema(schemas),
-            *render(name, model, pascal, language, stock),
+            *render(
+                name, model, pascal, language, stock,
+                list_gate(name, profile.write_action, comments),
+            ),
         ]
         _need(before[6:12] == (result if existing else original), "custom")
         if existing:

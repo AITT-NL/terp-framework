@@ -31,7 +31,7 @@ from terp.core import BaseTable, OwnedMixin, RowAccess, UtcDateTime, UUIDPrimary
 # stays dependency-light, like ``AuditEvent.action`` / ``OutboxMessage.kind``).
 OUTCOME_DELIVERED: Final[str] = "delivered"  # endpoint accepted (2xx)
 OUTCOME_FAILED: Final[str] = "failed"  # non-2xx / network error (retried by the outbox)
-OUTCOME_BLOCKED: Final[str] = "blocked"  # SSRF re-check denied the target at delivery time
+OUTCOME_BLOCKED: Final[str] = "blocked"  # the target is denied, or the event is not public
 OUTCOME_SKIPPED: Final[str] = "skipped"  # subscription removed / inactive by delivery time
 
 # Hard caps so a hostile / oversized value can never break the INSERT or the trail.

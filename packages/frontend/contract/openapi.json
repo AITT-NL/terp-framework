@@ -1243,6 +1243,68 @@
         "title": "SubjectRefRead",
         "type": "object"
       },
+      "TerpErrorAnswer": {
+        "description": "How the app answers a request that it refuses or that fails.",
+        "properties": {
+          "code": {
+            "description": "Which error this is. It is stable: let a program decide by it.",
+            "title": "Code",
+            "type": "string"
+          },
+          "detail": {
+            "description": "A sentence for a person. Its words can change.",
+            "title": "Detail",
+            "type": "string"
+          },
+          "details": {
+            "description": "Each reason, where the error has reasons of its own.",
+            "items": {
+              "$ref": "#/components/schemas/TerpErrorReason"
+            },
+            "title": "Details",
+            "type": "array"
+          },
+          "request_id": {
+            "description": "Finds this request in the app's log.",
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "detail",
+          "request_id"
+        ],
+        "title": "TerpErrorAnswer",
+        "type": "object"
+      },
+      "TerpErrorReason": {
+        "description": "One reason for an error.",
+        "properties": {
+          "code": {
+            "description": "Which reason this is. It is stable, as the error's code is.",
+            "title": "Code",
+            "type": "string"
+          },
+          "loc": {
+            "description": "The field it is about. Empty when it is about the whole request.",
+            "title": "Loc",
+            "type": "string"
+          },
+          "msg": {
+            "description": "A sentence for a person. Its words can change.",
+            "title": "Msg",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "loc",
+          "msg"
+        ],
+        "title": "TerpErrorReason",
+        "type": "object"
+      },
       "TerpRole": {
         "description": "Every role name this app's modules declare, for the same reason.",
         "enum": [
@@ -1295,7 +1357,7 @@
         "type": "object"
       },
       "UserProvision": {
-        "description": "Admin-provisions a new user with an initial password and a role *rank*.\n\n``role`` is an integer rank resolved against the app's ``PermissionModel`` at\nlogin (ADR 0022), so an admin can provision any role the app's ladder defines \u2014\nnot only the default three tiers; an unmodeled rank simply fails closed at that\nuser's next login. The default is the viewer rank.",
+        "description": "Admin-provisions a new user with an initial password and a role *rank*.\n\n``role`` is an integer rank resolved against the app's ``PermissionModel`` at\nlogin (ADR 0022), so an admin can provision any role the app's ladder defines \u2014\nnot only the default three tiers; the users API refuses a rank the app declares no\nrole with (ADR 0265). The default is the viewer rank.",
         "properties": {
           "email": {
             "maxLength": 320,
@@ -1472,11 +1534,28 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/HTTPValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TerpErrorAnswer"
+                    }
+                  ]
                 }
               }
             },
             "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerpErrorAnswer"
+                }
+              }
+            },
+            "description": "Any other answer is an error."
           }
         },
         "summary": "List the permissions granted to someone",
@@ -1511,11 +1590,28 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/HTTPValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TerpErrorAnswer"
+                    }
+                  ]
                 }
               }
             },
             "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerpErrorAnswer"
+                }
+              }
+            },
+            "description": "Any other answer is an error."
           }
         },
         "summary": "Grant a permission to someone",
@@ -1547,11 +1643,28 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/HTTPValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TerpErrorAnswer"
+                    }
+                  ]
                 }
               }
             },
             "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerpErrorAnswer"
+                }
+              }
+            },
+            "description": "Any other answer is an error."
           }
         },
         "summary": "Remove a granted permission",
@@ -1574,6 +1687,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerpErrorAnswer"
+                }
+              }
+            },
+            "description": "Any other answer is an error."
           }
         },
         "summary": "See which roles exist and what each one may do",
@@ -1613,11 +1736,28 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/HTTPValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TerpErrorAnswer"
+                    }
+                  ]
                 }
               }
             },
             "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerpErrorAnswer"
+                }
+              }
+            },
+            "description": "Any other answer is an error."
           }
         },
         "summary": "See what someone can do, and where each right comes from",
@@ -1658,11 +1798,28 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/HTTPValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TerpErrorAnswer"
+                    }
+                  ]
                 }
               }
             },
             "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerpErrorAnswer"
+                }
+              }
+            },
+            "description": "Any other answer is an error."
           }
         },
         "summary": "Take away someone's role inside one module",
@@ -1718,11 +1875,28 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/HTTPValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TerpErrorAnswer"
+                    }
+                  ]
                 }
               }
             },
             "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerpErrorAnswer"
+                }
+              }
+            },
+            "description": "Any other answer is an error."
           }
         },
         "summary": "Give someone a role inside one module",
@@ -1816,11 +1990,28 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/HTTPValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TerpErrorAnswer"
+                    }
+                  ]
                 }
               }
             },
             "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerpErrorAnswer"
+                }
+              }
+            },
+            "description": "Any other answer is an error."
           }
         },
         "summary": "View the audit trail",
@@ -1878,11 +2069,28 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/HTTPValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TerpErrorAnswer"
+                    }
+                  ]
                 }
               }
             },
             "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerpErrorAnswer"
+                }
+              }
+            },
+            "description": "Any other answer is an error."
           }
         },
         "summary": "View how much the audit trail records per day",
@@ -1919,11 +2127,28 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/HTTPValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TerpErrorAnswer"
+                    }
+                  ]
                 }
               }
             },
             "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerpErrorAnswer"
+                }
+              }
+            },
+            "description": "Any other answer is an error."
           }
         },
         "summary": "Sign in with an email and password",
@@ -1938,6 +2163,16 @@
         "responses": {
           "204": {
             "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerpErrorAnswer"
+                }
+              }
+            },
+            "description": "Any other answer is an error."
           }
         },
         "summary": "Sign out of the current session",
@@ -1959,6 +2194,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerpErrorAnswer"
+                }
+              }
+            },
+            "description": "Any other answer is an error."
           }
         },
         "summary": "Stay signed in without entering a password again",
@@ -2014,11 +2259,28 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/HTTPValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TerpErrorAnswer"
+                    }
+                  ]
                 }
               }
             },
             "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerpErrorAnswer"
+                }
+              }
+            },
+            "description": "Any other answer is an error."
           }
         },
         "summary": "List the groups",
@@ -2053,11 +2315,28 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/HTTPValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TerpErrorAnswer"
+                    }
+                  ]
                 }
               }
             },
             "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerpErrorAnswer"
+                }
+              }
+            },
+            "description": "Any other answer is an error."
           }
         },
         "summary": "Create a new group",
@@ -2089,11 +2368,28 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/HTTPValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TerpErrorAnswer"
+                    }
+                  ]
                 }
               }
             },
             "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerpErrorAnswer"
+                }
+              }
+            },
+            "description": "Any other answer is an error."
           }
         },
         "summary": "Delete a group",
@@ -2130,11 +2426,28 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/HTTPValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TerpErrorAnswer"
+                    }
+                  ]
                 }
               }
             },
             "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerpErrorAnswer"
+                }
+              }
+            },
+            "description": "Any other answer is an error."
           }
         },
         "summary": "View a group's details",
@@ -2181,11 +2494,28 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/HTTPValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TerpErrorAnswer"
+                    }
+                  ]
                 }
               }
             },
             "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerpErrorAnswer"
+                }
+              }
+            },
+            "description": "Any other answer is an error."
           }
         },
         "summary": "Change a group's details",
@@ -2251,11 +2581,28 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/HTTPValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TerpErrorAnswer"
+                    }
+                  ]
                 }
               }
             },
             "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerpErrorAnswer"
+                }
+              }
+            },
+            "description": "Any other answer is an error."
           }
         },
         "summary": "List who belongs to a group",
@@ -2302,11 +2649,28 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/HTTPValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TerpErrorAnswer"
+                    }
+                  ]
                 }
               }
             },
             "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerpErrorAnswer"
+                }
+              }
+            },
+            "description": "Any other answer is an error."
           }
         },
         "summary": "Add someone to a group",
@@ -2348,11 +2712,28 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/HTTPValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TerpErrorAnswer"
+                    }
+                  ]
                 }
               }
             },
             "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerpErrorAnswer"
+                }
+              }
+            },
+            "description": "Any other answer is an error."
           }
         },
         "summary": "Remove someone from a group",
@@ -2374,6 +2755,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerpErrorAnswer"
+                }
+              }
+            },
+            "description": "Any other answer is an error."
           }
         },
         "summary": "View your own profile",
@@ -2466,11 +2857,28 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/HTTPValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TerpErrorAnswer"
+                    }
+                  ]
                 }
               }
             },
             "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerpErrorAnswer"
+                }
+              }
+            },
+            "description": "Any other answer is an error."
           }
         },
         "summary": "List every user account",
@@ -2505,11 +2913,28 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/HTTPValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TerpErrorAnswer"
+                    }
+                  ]
                 }
               }
             },
             "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerpErrorAnswer"
+                }
+              }
+            },
+            "description": "Any other answer is an error."
           }
         },
         "summary": "Create a new user account",
@@ -2548,11 +2973,28 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/HTTPValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TerpErrorAnswer"
+                    }
+                  ]
                 }
               }
             },
             "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerpErrorAnswer"
+                }
+              }
+            },
+            "description": "Any other answer is an error."
           }
         },
         "summary": "View a user account's details",
@@ -2599,11 +3041,28 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/HTTPValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TerpErrorAnswer"
+                    }
+                  ]
                 }
               }
             },
             "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerpErrorAnswer"
+                }
+              }
+            },
+            "description": "Any other answer is an error."
           }
         },
         "summary": "Change a user account's details",
@@ -2642,11 +3101,28 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/HTTPValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TerpErrorAnswer"
+                    }
+                  ]
                 }
               }
             },
             "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerpErrorAnswer"
+                }
+              }
+            },
+            "description": "Any other answer is an error."
           }
         },
         "summary": "Disable a user account without deleting it",
@@ -2685,11 +3161,28 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/HTTPValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TerpErrorAnswer"
+                    }
+                  ]
                 }
               }
             },
             "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerpErrorAnswer"
+                }
+              }
+            },
+            "description": "Any other answer is an error."
           }
         },
         "summary": "Re-enable a disabled user account",
@@ -2738,11 +3231,28 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/HTTPValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TerpErrorAnswer"
+                    }
+                  ]
                 }
               }
             },
             "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerpErrorAnswer"
+                }
+              }
+            },
+            "description": "Any other answer is an error."
           }
         },
         "summary": "Set a new password for a user",

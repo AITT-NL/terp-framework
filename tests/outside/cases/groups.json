@@ -1,0 +1,387 @@
+{
+  "cases": [
+    {
+      "name": "the list",
+      "steps": [
+        {
+          "as": "admin",
+          "call": "GET /api/v1/groups/",
+          "answer": {
+            "status": 200,
+            "body": {
+              "items": [
+                {"id": "<group 1>", "name": "Sales", "description": "May remove notes", "member_count": 1, "version": 1, "created_at": "2026-01-05T09:26:00Z", "updated_at": "2026-01-05T09:26:00Z"},
+                {"id": "<group 2>", "name": "Empty", "description": "", "member_count": 0, "version": 1, "created_at": "2026-01-05T09:27:00Z", "updated_at": "2026-01-05T09:27:00Z"},
+                {"id": "<group 3>", "name": "Planners", "description": "Edit projects", "member_count": 1, "version": 1, "created_at": "2026-01-05T09:28:00Z", "updated_at": "2026-01-05T09:28:00Z"}
+              ],
+              "total": 3,
+              "skip": 0,
+              "limit": 50
+            }
+          }
+        }
+      ],
+      "rows": {}
+    },
+    {
+      "name": "an editor has no list",
+      "steps": [
+        {
+          "as": "editor",
+          "call": "GET /api/v1/groups/",
+          "answer": {
+            "status": 403,
+            "body": {"code": "permission_denied", "detail": "You do not have permission to perform this action.", "request_id": "<request 1>"}
+          }
+        }
+      ],
+      "rows": {}
+    },
+    {
+      "name": "one",
+      "steps": [
+        {
+          "as": "admin",
+          "call": "GET /api/v1/groups/<group 1>",
+          "answer": {
+            "status": 200,
+            "body": {"id": "<group 1>", "name": "Sales", "description": "May remove notes", "member_count": 1, "version": 1, "created_at": "2026-01-05T09:26:00Z", "updated_at": "2026-01-05T09:26:00Z"}
+          }
+        }
+      ],
+      "rows": {}
+    },
+    {
+      "name": "one that is not there",
+      "steps": [
+        {
+          "as": "admin",
+          "call": "GET /api/v1/groups/<group 99>",
+          "answer": {
+            "status": 404,
+            "body": {"code": "not_found", "detail": "The requested resource was not found.", "request_id": "<request 1>"}
+          }
+        }
+      ],
+      "rows": {}
+    },
+    {
+      "name": "a new one",
+      "steps": [
+        {
+          "as": "admin",
+          "call": "POST /api/v1/groups/",
+          "body": {"name": "New", "description": "Text"},
+          "answer": {
+            "status": 201,
+            "body": {"id": "<id 1>", "name": "New", "description": "Text", "member_count": 0, "version": 1, "created_at": "<now>", "updated_at": "<now>"}
+          }
+        }
+      ],
+      "rows": {
+        "audit_event": [
+          {
+            "new": {"action": "created", "actor_id": "<admin>", "target_id": "<id 1>", "created_at": "<now>", "request_id": "<request 1>", "target_type": "Group"}
+          }
+        ],
+        "user_group": [
+          {
+            "new": {"id": "<id 1>", "name": "New", "version": 1, "created_at": "<now>", "updated_at": "<now>", "description": "Text"}
+          }
+        ]
+      }
+    },
+    {
+      "name": "a name that is taken",
+      "steps": [
+        {
+          "as": "admin",
+          "call": "POST /api/v1/groups/",
+          "body": {"name": "Sales"},
+          "answer": {
+            "status": 409,
+            "body": {"code": "conflict", "detail": "This write conflicts with a unique or referential constraint.", "request_id": "<request 1>"}
+          }
+        }
+      ],
+      "rows": {}
+    },
+    {
+      "name": "an editor may not make one",
+      "steps": [
+        {
+          "as": "editor",
+          "call": "POST /api/v1/groups/",
+          "body": {"name": "New"},
+          "answer": {
+            "status": 403,
+            "body": {"code": "permission_denied", "detail": "You do not have permission to perform this action.", "request_id": "<request 1>"}
+          }
+        }
+      ],
+      "rows": {}
+    },
+    {
+      "name": "another name",
+      "steps": [
+        {
+          "as": "admin",
+          "call": "PATCH /api/v1/groups/<group 1>",
+          "body": {"version": 1, "name": "Changed"},
+          "answer": {
+            "status": 200,
+            "body": {"id": "<group 1>", "name": "Changed", "description": "May remove notes", "member_count": 1, "version": 2, "created_at": "2026-01-05T09:26:00Z", "updated_at": "<now>"}
+          }
+        }
+      ],
+      "rows": {
+        "audit_event": [
+          {
+            "new": {"action": "updated", "actor_id": "<admin>", "target_id": "<group 1>", "created_at": "<now>", "request_id": "<request 1>", "target_type": "Group"}
+          }
+        ],
+        "user_group": [
+          {
+            "changed": "<group 1>",
+            "name": ["Sales", "Changed"],
+            "version": [1, 2],
+            "updated_at": ["2026-01-05T09:26:00+00:00", "<now>"]
+          }
+        ]
+      }
+    },
+    {
+      "name": "a change to an old version",
+      "steps": [
+        {
+          "as": "admin",
+          "call": "PATCH /api/v1/groups/<group 1>",
+          "body": {"version": 7, "name": "Changed"},
+          "answer": {
+            "status": 409,
+            "body": {"code": "stale_data", "detail": "This item was changed by someone else. Refresh and try again.", "request_id": "<request 1>"}
+          }
+        }
+      ],
+      "rows": {}
+    },
+    {
+      "name": "a group goes with its members and their right",
+      "steps": [
+        {
+          "as": "admin",
+          "call": "DELETE /api/v1/groups/<group 1>",
+          "answer": {"status": 204}
+        },
+        {
+          "as": "member",
+          "call": "DELETE /api/v1/notes/<note 1>",
+          "answer": {
+            "status": 403,
+            "body": {"code": "permission_denied", "detail": "You do not have permission to perform this action.", "request_id": "<request 2>"}
+          }
+        }
+      ],
+      "rows": {
+        "access_grant": [
+          {"gone": "<grant 1>"}
+        ],
+        "audit_event": [
+          {
+            "new": {"action": "deleted", "actor_id": "<admin>", "target_id": "<group 1>", "created_at": "<now>", "request_id": "<request 1>", "target_type": "Group"}
+          },
+          {
+            "new": {"action": "deleted", "actor_id": "<admin>", "target_id": "<membership 1>", "created_at": "<now>", "request_id": "<request 1>", "target_type": "GroupMember"}
+          },
+          {
+            "new": {"action": "deleted", "actor_id": "<admin>", "target_id": "<grant 1>", "created_at": "<now>", "request_id": "<request 1>", "target_type": "Grant"}
+          }
+        ],
+        "user_group": [
+          {"gone": "<group 1>"}
+        ],
+        "user_group_member": [
+          {"gone": "<membership 1>"}
+        ]
+      }
+    },
+    {
+      "name": "a group goes with its role in a module",
+      "steps": [
+        {
+          "as": "admin",
+          "call": "DELETE /api/v1/groups/<group 3>",
+          "answer": {"status": 204}
+        },
+        {
+          "as": "planner",
+          "call": "PATCH /api/v1/projects/<project 1>",
+          "body": {"version": 1, "name": "Changed"},
+          "answer": {
+            "status": 403,
+            "body": {"code": "permission_denied", "detail": "You do not have permission to perform this action.", "request_id": "<request 2>"}
+          }
+        }
+      ],
+      "rows": {
+        "access_module_role": [
+          {"gone": "<module role 2>"}
+        ],
+        "audit_event": [
+          {
+            "new": {"action": "deleted", "actor_id": "<admin>", "target_id": "<group 3>", "created_at": "<now>", "request_id": "<request 1>", "target_type": "Group"}
+          },
+          {
+            "new": {"action": "deleted", "actor_id": "<admin>", "target_id": "<membership 2>", "created_at": "<now>", "request_id": "<request 1>", "target_type": "GroupMember"}
+          },
+          {
+            "new": {"action": "deleted", "actor_id": "<admin>", "target_id": "<module role 2>", "created_at": "<now>", "request_id": "<request 1>", "target_type": "ModuleRole"}
+          }
+        ],
+        "user_group": [
+          {"gone": "<group 3>"}
+        ],
+        "user_group_member": [
+          {"gone": "<membership 2>"}
+        ]
+      }
+    },
+    {
+      "name": "removing one that is not there",
+      "steps": [
+        {
+          "as": "admin",
+          "call": "DELETE /api/v1/groups/<group 99>",
+          "answer": {
+            "status": 404,
+            "body": {"code": "not_found", "detail": "The requested resource was not found.", "request_id": "<request 1>"}
+          }
+        }
+      ],
+      "rows": {}
+    },
+    {
+      "name": "the members",
+      "steps": [
+        {
+          "as": "admin",
+          "call": "GET /api/v1/groups/<group 1>/members",
+          "answer": {
+            "status": 200,
+            "body": {
+              "items": [
+                {"id": "<membership 1>", "group_id": "<group 1>", "user_id": "<member>", "email": "member@acme.test", "created_at": "2026-01-05T09:29:00Z"}
+              ],
+              "total": 1,
+              "skip": 0,
+              "limit": 50
+            }
+          }
+        }
+      ],
+      "rows": {}
+    },
+    {
+      "name": "a new member has the right of the group",
+      "steps": [
+        {
+          "as": "editor",
+          "call": "DELETE /api/v1/notes/<note 1>",
+          "answer": {
+            "status": 403,
+            "body": {"code": "permission_denied", "detail": "You do not have permission to perform this action.", "request_id": "<request 1>"}
+          }
+        },
+        {
+          "as": "admin",
+          "call": "POST /api/v1/groups/<group 1>/members",
+          "body": {"user_id": "<editor>"},
+          "answer": {
+            "status": 201,
+            "body": {"id": "<id 1>", "group_id": "<group 1>", "user_id": "<editor>", "email": null, "created_at": "<now>"}
+          }
+        },
+        {
+          "as": "editor",
+          "call": "DELETE /api/v1/notes/<note 1>",
+          "answer": {"status": 204}
+        }
+      ],
+      "rows": {
+        "audit_event": [
+          {
+            "new": {"action": "created", "actor_id": "<admin>", "target_id": "<id 1>", "created_at": "<now>", "request_id": "<request 2>", "target_type": "GroupMember"}
+          },
+          {
+            "new": {"action": "deleted", "actor_id": "<editor>", "target_id": "<note 1>", "created_at": "<now>", "request_id": "<request 3>", "target_type": "Note"}
+          }
+        ],
+        "note": [
+          {"gone": "<note 1>"}
+        ],
+        "user_group_member": [
+          {
+            "new": {"id": "<id 1>", "user_id": "<editor>", "version": 1, "group_id": "<group 1>", "created_at": "<now>", "updated_at": "<now>"}
+          }
+        ]
+      }
+    },
+    {
+      "name": "a member who is there already",
+      "steps": [
+        {
+          "as": "admin",
+          "call": "POST /api/v1/groups/<group 1>/members",
+          "body": {"user_id": "<member>"},
+          "answer": {
+            "status": 201,
+            "body": {"id": "<membership 1>", "group_id": "<group 1>", "user_id": "<member>", "email": null, "created_at": "2026-01-05T09:29:00Z"}
+          }
+        }
+      ],
+      "rows": {}
+    },
+    {
+      "name": "a member goes and loses the right",
+      "steps": [
+        {
+          "as": "admin",
+          "call": "DELETE /api/v1/groups/<group 1>/members/<member>",
+          "answer": {"status": 204}
+        },
+        {
+          "as": "member",
+          "call": "DELETE /api/v1/notes/<note 1>",
+          "answer": {
+            "status": 403,
+            "body": {"code": "permission_denied", "detail": "You do not have permission to perform this action.", "request_id": "<request 2>"}
+          }
+        }
+      ],
+      "rows": {
+        "audit_event": [
+          {
+            "new": {"action": "deleted", "actor_id": "<admin>", "target_id": "<membership 1>", "created_at": "<now>", "request_id": "<request 1>", "target_type": "GroupMember"}
+          }
+        ],
+        "user_group_member": [
+          {"gone": "<membership 1>"}
+        ]
+      }
+    },
+    {
+      "name": "somebody who is no member",
+      "steps": [
+        {
+          "as": "admin",
+          "call": "DELETE /api/v1/groups/<group 1>/members/<viewer>",
+          "answer": {
+            "status": 404,
+            "body": {"code": "not_found", "detail": "The requested resource was not found.", "request_id": "<request 1>"}
+          }
+        }
+      ],
+      "rows": {}
+    }
+  ]
+}

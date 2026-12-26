@@ -44,6 +44,8 @@ class ModuleProfile:
     policy_imports: tuple[str, ...]
     #: the ``Policy`` expression placed on the generated ``ModuleSpec``
     policy_expr: str
+    #: what the module's list asks before it offers a write: the action of the policy's write role
+    write_action: str = "write"
     #: extra ``terp.core`` names mixed into the generated table model
     core_model_mixins: tuple[str, ...] = ()
     #: extra import lines for the generated ``models.py`` (capability mixins)
@@ -119,6 +121,7 @@ PROFILES: dict[str, ModuleProfile] = {
         summary="Reads for every authenticated VIEWER; mutations require ADMIN.",
         policy_imports=("ADMIN", "VIEWER", "ModuleSpec", "Policy"),
         policy_expr="Policy(read=VIEWER, write=ADMIN)",
+        write_action="admin",
         notes=(_SHARED_NOTE,),
         row_access="shared",
         reason=(

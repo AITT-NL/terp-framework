@@ -34,6 +34,7 @@ from fastapi import FastAPI
 from fastapi.routing import APIRoute
 from starlette.routing import Mount, Route
 
+from terp.cli.service_lists import append_only_json, list_json, list_lines
 from terp.core import (
     ActorStampedMixin,
     ControlPlane,
@@ -63,7 +64,7 @@ def _mro_names(model: type) -> set[str]:
 
 
 def _model_json(service: type) -> dict[str, object] | None:
-    """The data layer: one declared service's model + its enforced traits.
+    """The data layer: one declared service's model, its enforced traits and its list.
 
     Core traits are detected by ``issubclass``; the tenancy trait by MRO class
     name so this stays capability-agnostic (the CLI never imports
@@ -104,6 +105,8 @@ def _model_json(service: type) -> dict[str, object] | None:
         },
         "read_scope": read_scope,
         "write_authority": write_authority,
+        "list": list_json(service),
+        "append_only": append_only_json(service),
     }
 
 
@@ -357,6 +360,7 @@ def _render_access_text(graph: dict[str, object]) -> str:
                 f"  data {model['model']} ({model['table']})  "
                 f"read-scope: {read_scope}  write-authority: {write_authority}"
             )
+            lines.extend(list_lines(model))
         for warning in module["warnings"]:
             lines.append(f"  ! {warning}")
     lines.append("")

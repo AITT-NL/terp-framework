@@ -9,7 +9,7 @@ export default defineConfig({
   test: {
     environment: "node",
     setupFiles: ["./vitest.setup.ts"],
-    include: ["src/**/*.test.ts", "src/**/*.test.tsx"],
+    include: ["src/**/*.test.ts", "src/**/*.test.tsx", "vitest.screens.test.ts", "vitest.screens.run.test.ts"],
     // Above the `asyncUtilTimeout` the setup file configures, so a matcher that cannot
     // find its element loses first and says which element. Equal budgets would let the
     // test time out mid-wait and report nothing useful about the assertion. The ordering

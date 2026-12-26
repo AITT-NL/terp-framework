@@ -56,6 +56,7 @@ from terp.core import (
     mark_durable_job_queue,
     register_job_tenant_context,
 )
+from terp.core import jobs as core_jobs
 from terp.core.audit import AuditAction, AuditRecord, bind_audit_actor, set_audit_sink
 from terp.core.jobs import (
     active_job_catalog,
@@ -174,13 +175,16 @@ def captured_audit() -> Iterator[list[AuditRecord]]:
 
 
 @pytest.fixture
-def tenant_scope() -> Iterator[None]:
+def tenant_scope(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """Register the synthetic tenant predicate + job tenant seam, restoring the prior set.
 
     Saves and restores the global scope-predicate registry (mirroring
-    ``test_scope_predicate_registry``) so this test never leaks its predicate; the job
-    tenant seam is reset by the autouse conftest fixture.
+    ``test_scope_predicate_registry``) so this test never leaks its predicate, and the job
+    tenant seam likewise.
     """
+    # Put back what an installed capability registered at import, after the reset below.
+    monkeypatch.setattr(core_jobs, "_tenant_reader", core_jobs._tenant_reader)
+    monkeypatch.setattr(core_jobs, "_tenant_binder", core_jobs._tenant_binder)
     saved = registered_scope_predicates()
     reset_scope_predicates()
     register_scope_predicate(_tenant_predicate)
@@ -267,6 +271,22 @@ def test_retry_policy_validates_bounds() -> None:
         RetryPolicy(backoff_seconds=-1)
     with pytest.raises(ValueError, match="non-negative"):
         RetryPolicy(max_backoff_seconds=-1)
+
+
+@pytest.mark.parametrize(
+    "retry_on",
+    [ValueError, [ValueError], (ValueError, "TimeoutError"), (ValueError("x"),), (str,)],
+    ids=["a-class", "a-list", "a-name", "an-instance", "no-exception"],
+)
+def test_retry_policy_refuses_what_names_no_exceptions(retry_on: object) -> None:
+    """A worker asks ``isinstance`` with it, after the handler failed. A wrong one would break
+    there, in place of the error somebody has to read."""
+    with pytest.raises(ValueError, match="RetryPolicy.retry_on must be a tuple of exception"):
+        RetryPolicy(retry_on=retry_on)  # type: ignore[arg-type]
+
+
+def test_retry_policy_that_names_nothing_retries_nothing() -> None:
+    assert RetryPolicy(retry_on=()).retry_on == ()
 
 
 def test_job_visibility_default_is_internal() -> None:

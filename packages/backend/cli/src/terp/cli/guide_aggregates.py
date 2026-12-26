@@ -74,9 +74,9 @@ Aggregates: counts and sums declared on the service, like filters (ADR 0204)
   with UnscopedReadError (a 500) every read it cannot scope. That is a SELECT that reads a
   row-scoped table through Core (Model.__table__.c.x, a Core join, subquery, alias or sample
   of it, table("name") in any case or schema), because there is no mapped entity in that
-  SELECT to attach the scope to. It is literal SQL wherever it is written (text(), a literal
-  column, a prefix, a suffix or a hint, unless it is only a name), and a FROM element the
-  session does not know. A many-to-many whose link table is row-scoped is refused too: map
+  SELECT to take the scope of. It is literal SQL wherever it is written (text(), a literal
+  column, a prefix, a suffix or a hint, unless it is only a name), a FROM element the
+  session does not know, and a row-scoped model in a full join. A many-to-many whose link table is row-scoped is refused too: map
   the link as an association object.
 - A bucket's column is a UtcDateTime (the column rule requires one), which stores the UTC
   instant on every dialect, SQLite included (ADR 0205), so the steps are exact on both.

@@ -183,7 +183,8 @@ def test_the_code_changed_under_an_unchanged_revision_is_what_the_run_catches(tm
     [
         ("pass", "its test passed without run_decision_example checking the answer"),
         ("pytest.skip('later')", "its test was skipped"),
-        (None, "no test ran it; parametrize a test with decision_examples() and call run_decision_example"),
+        (None, "no test ran it; parametrize a test with decision_examples() and call run_decision_example "
+         "(terp guide rule-examples)"),
     ],
 )
 def test_a_confirmed_example_no_test_checked_is_not_evidence(tmp_path, body, said):
@@ -261,9 +262,10 @@ def test_the_rule_examples_reader_passes_over_a_decision_example(tmp_path):
 
 
 def test_the_check_runs_in_full_and_release_after_the_decisions_check(monkeypatch, tmp_path):
-    from terp.cli.verify_checks import DECISION_EXAMPLES, DECISIONS, RELEASE_RULE_CHECKS, RULE_CHECKS, run_named_check
+    from terp.cli.verify import PROFILES
+    from terp.cli.verify_checks import DECISION_EXAMPLES, DECISIONS, run_named_check
 
-    for checks in (RULE_CHECKS, RELEASE_RULE_CHECKS):
+    for checks in (PROFILES["full"], PROFILES["release"]):
         assert checks.index(DECISIONS) < checks.index(DECISION_EXAMPLES)
     seen = []
     monkeypatch.setattr("terp.cli.decision_examples.verify_decision_examples",
@@ -273,10 +275,11 @@ def test_the_check_runs_in_full_and_release_after_the_decisions_check(monkeypatc
 
 
 def test_the_guide_teaches_the_examples_the_helpers_and_the_check():
-    from terp.cli import guide
+    from terp.cli import guide, guide_topics
     from terp.cli.verify_checks import DECISION_EXAMPLES
 
-    text = " ".join(guide("business-rules").split())
+    assert "rule-examples" in guide_topics()
+    text = " ".join(guide("rule-examples").split())
     for taught in ('"decisionId"', '{"given": 0, "field": "id"}', "decision_examples()",
                    "run_decision_example(app, client, example, grant=...)", f"uv run {DECISION_EXAMPLES.command}"):
         assert taught in text
