@@ -11,7 +11,7 @@ import uuid
 from collections.abc import Iterator
 
 import pytest
-from fastapi import APIRouter
+from fastapi import APIRouter, FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 from sqlalchemy.pool import StaticPool
@@ -143,6 +143,22 @@ def test_stale_update_conflicts_409(client: TestClient) -> None:
         f"/api/v1/widgets/{created['id']}", json={"name": "y", "version": 999}
     )
     assert stale.status_code == 409
+
+
+def test_a_service_without_a_model_gets_the_routes_too() -> None:
+    """The factory reads the declared rules of the model. A service over another store has none."""
+
+    class Elsewhere:
+        def get(self, session: object, item_id: uuid.UUID) -> _WidgetRead:
+            return _WidgetRead(id=item_id, name="kept elsewhere", version=1)
+
+    router = build_crud_router(
+        Elsewhere(), read_schema=_WidgetRead, create_schema=_WidgetCreate, update_schema=_WidgetUpdate
+    )
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_session] = lambda: None
+    assert TestClient(app).get(f"/{uuid.UUID(int=1)}").json()["name"] == "kept elsewhere"
 
 
 def test_routes_are_named_after_the_entity_not_after_the_closure() -> None:

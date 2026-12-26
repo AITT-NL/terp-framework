@@ -359,6 +359,14 @@ def test_inputs_are_refused_at_service_definition_router_binding_and_generic_wri
         class Concrete(GenericQuotes[BadCreate]):
             pass
 
+    with pytest.raises(TypeError, match="BadCreate exposes margin"):
+        build_crud_router(
+            Service(),
+            read_schema=QuoteRead,
+            create_schema=BadCreate,
+            update_schema=Change,
+        )
+
     with pytest.raises(TypeError, match="BadPatch exposes margin"):
         build_crud_router(
             Service(),

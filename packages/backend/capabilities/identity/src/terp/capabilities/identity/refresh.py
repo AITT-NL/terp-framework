@@ -187,9 +187,10 @@ class RefreshTokenService:
             if token_version is None:
                 # Promote an existing family on its first post-upgrade rotation.
                 # Capture before minting/resolving a principal: reading a new epoch
-                # afterwards would let a concurrent reset reopen the session.
+                # afterwards would let a concurrent reset reopen the session. Whether the
+                # account is active is asked below, for this family as for every other.
                 token_version = session.exec(
-                    select(User.token_version).where(User.id == user_id, User.is_active)
+                    select(User.token_version).where(User.id == user_id)
                 ).first()
             if token_version is None or not self._epoch_is_current(
                 session, user_id, token_version

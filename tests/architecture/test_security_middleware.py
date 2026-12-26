@@ -15,6 +15,7 @@ import io
 import json
 import logging
 import sys
+import uuid
 from collections.abc import Mapping, Sequence
 
 import pytest
@@ -1205,7 +1206,24 @@ def test_error_handler_falls_back_to_a_request_id_without_middleware() -> None:
     assert response.status_code == 404
     body = response.json()
     assert body["code"] == "not_found"
-    assert body["request_id"]
+    # Of its own, so that one line of the log belongs to one answer.
+    again = TestClient(app).get("/boom").json()
+    assert uuid.UUID(body["request_id"]) != uuid.UUID(again["request_id"])
+
+
+def test_an_error_that_passed_every_layer_keeps_the_id_of_its_request() -> None:
+    """The outermost layer answers it, where the context variable has been put back already."""
+    app = FastAPI()
+    register_error_handlers(app)
+    app.add_middleware(RequestIdMiddleware, header_name="X-Request-ID")
+
+    @app.get("/boom")
+    def boom() -> None:
+        raise RuntimeError("nobody caught this")
+
+    client = TestClient(app, raise_server_exceptions=False)
+    response = client.get("/boom", headers={"X-Request-ID": "sent-by-the-client"})
+    assert (response.status_code, response.json()["request_id"]) == (500, "sent-by-the-client")
 
 
 def test_unexpected_exception_renders_a_500_envelope() -> None:
