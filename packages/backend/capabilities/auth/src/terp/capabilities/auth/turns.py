@@ -148,7 +148,7 @@ class PasswordRoute(APIRoute):
 
     def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
         handle = super().get_route_handler()
-        if not getattr(self.endpoint, _TAKES_A_TURN, False):
+        if not hasattr(self.endpoint, _TAKES_A_TURN):
             return handle
 
         async def in_turn(request: Request) -> Response:

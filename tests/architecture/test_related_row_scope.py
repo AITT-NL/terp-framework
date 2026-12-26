@@ -642,6 +642,18 @@ def test_a_row_that_was_hidden_since_is_not_found_by_get(boats) -> None:
     assert _as_me(boats, read) == [True, True]
 
 
+def test_a_row_of_an_only_subclass_that_was_hidden_since_is_not_found_by_get(engine) -> None:
+    """The session still holds the row, so ``get`` of the base would hand it out without a query."""
+    with engine.bind.begin() as connection:
+        connection.execute(Seat.__table__.insert().values(line=7, number=1, kind="booked"))
+    with WriteGuardedSession(engine.bind) as session:
+        booked = session.get(Seat, (7, 1))
+        assert booked is not None
+        gone = Seat.__table__.update().values(deleted_at=datetime.datetime.now(datetime.UTC))
+        Session.connection(session).execute(gone)
+        assert session.get(Seat, (7, 1)) is None
+
+
 @pytest.mark.parametrize("model", [Parcel, Letter, Crate])
 def test_a_subclass_with_the_scope_of_its_base_is_filtered_once(boats, model: type) -> None:
     sent: list[str] = []
