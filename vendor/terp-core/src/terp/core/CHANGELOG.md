@@ -10,6 +10,14 @@ publishes from the same tag
 The full rationale trail lives in [docs/decisions/](https://github.com/AITT-NL/terp-framework/tree/main/docs/decisions) — one ADR per
 decision, 0001 onwards.
 
+## Unreleased
+
+- **A large frontend suite gets twelve minutes to start mutation testing.** Before trying
+  any change, Stryker runs the whole suite in one worker with per-test coverage. It would
+  stop after five minutes, and the stack trace could hide the reason. If this initial run
+  times out, `frontend-diff-mutation` now names the stage and the limit. The check still
+  fails and the time allowed for each individual mutation stays the same.
+
 ## 0.55.0 — 2026-12-26
 
 ### Changed
