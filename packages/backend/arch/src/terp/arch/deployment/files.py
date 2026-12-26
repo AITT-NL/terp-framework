@@ -184,7 +184,11 @@ def load(
     """Read ``deployment.json`` and the profile paths it names. ``(None, [])`` when absent."""
     path = project_root / DEPLOYMENT_FILE
     if not path.is_file():
-        return None, []
+        if not os.path.lexists(path):
+            return None, []
+        return None, [
+            Finding(f"{DEPLOYMENT_FILE} is not a file: a folder, or a link that leads to none (allowed: one file)")
+        ]
     try:
         raw = loads(path.read_text(encoding="utf-8"))
     except StrictJSONError as exc:
