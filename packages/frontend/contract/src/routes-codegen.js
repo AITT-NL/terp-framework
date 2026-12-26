@@ -24,7 +24,7 @@
  *   terp-routes                      # write src/routes.gen.d.ts
  *   terp-routes --check              # exit non-zero when the committed file is stale
  *   terp-routes --inspect            # suggest parameter kinds without editing files
- *   terp-routes --require-params     # require declarations on parameterised routes
+ *   terp-routes --require-params     # require declarations, except on routes the table has without
  *   terp-routes --check-add <file>   # inspect a candidate manifest without writing
  *   terp-routes --out <file> --modules-dir <dir>
  */
@@ -36,6 +36,8 @@ import ts from "typescript";
 import { canonicalPath, checkRouteParams, indexRouteParams, paramNamesOf, routeShape } from "./routeParams.js";
 
 export { canonicalPath, paramNamesOf };
+
+const KINDS = "uuid, integer, slug or string";
 
 /** The declaration file's header — states what regenerates it, so an editor stops. */
 const HEADER = [
@@ -249,6 +251,16 @@ export function moduleFiles(modulesDir) {
   return found;
 }
 
+/** One route's line in the table. Without *kinds* each param is any text, as before ADR 0277. */
+function tableLine(routePath, kinds) {
+  const names = paramNamesOf(routePath);
+  const field = (name) => kinds
+    ? `${name}: import("@terpjs/contract").RouteParam<"${kinds[name]}">`
+    : `${name}: string`;
+  const shape = names.length === 0 ? "Record<never, never>" : `{ ${names.map(field).join("; ")} }`;
+  return `    ${JSON.stringify(routePath)}: ${shape};`;
+}
+
 /** Render the declaration file for *routes* — deterministic: deduped, sorted, LF. */
 export function renderRouteTable(routes) {
   const declarations = indexRouteParams(routes);
@@ -264,16 +276,7 @@ export function renderRouteTable(routes) {
 
   const lines = [...HEADER];
   for (const routePath of unique) {
-    const params = paramNamesOf(routePath);
-    const kinds = declarations.get(routePath);
-    const field = (name) => kinds
-      ? `${name}: import("@terpjs/contract").RouteParam<"${kinds[name]}">`
-      : `${name}: string`;
-    const shape =
-      params.length === 0
-        ? "Record<never, never>"
-        : `{ ${params.map(field).join("; ")} }`;
-    lines.push(`    ${JSON.stringify(routePath)}: ${shape};`);
+    lines.push(tableLine(routePath, declarations.get(routePath)));
   }
   lines.push("  }");
 
@@ -293,11 +296,21 @@ export function renderRouteTable(routes) {
   return lines.join("\n");
 }
 
+const needsParams = (label, route) =>
+  `${label}  ${route.path} needs params for ${paramNamesOf(route.path).join(", ")}`;
+
 /**
  * Extract from every module file under *modulesDir* and render the declaration file.
  * Throws with every problem listed when any route resists static reading (fail closed).
+ *
+ * With *requireParams* a route with a parameter has to declare its kind too, unless the
+ * *committed* table already holds that route without one: an app that has its routes from
+ * before keeps them, and each new route declares. *undeclared* hears of each one that is kept.
  */
-export function generateRouteTable(modulesDir, { requireParams = false, inspect } = {}) {
+export function generateRouteTable(
+  modulesDir,
+  { requireParams = false, committed = "", undeclared = () => {}, inspect } = {},
+) {
   const files = moduleFiles(modulesDir);
   if (files.length === 0) {
     throw new Error(
@@ -307,6 +320,7 @@ export function generateRouteTable(modulesDir, { requireParams = false, inspect 
   }
   const routes = [];
   const problems = [];
+  const unmet = [];
   for (const file of files) {
     const label = path.relative(process.cwd(), file).split(path.sep).join("/");
     const result = extractRoutes(fs.readFileSync(file, "utf8"), label);
@@ -315,7 +329,9 @@ export function generateRouteTable(modulesDir, { requireParams = false, inspect 
       if (!names.length) continue;
       const description = `${label}  ${route.path}`;
       if (requireParams && !route.params) {
-        problems.push(`${description} needs params for ${names.join(", ")}. Run terp-routes --inspect.`);
+        const key = canonicalPath(route.path);
+        if (committed.includes(tableLine(key))) undeclared(key);
+        else unmet.push(needsParams(label, route));
       }
       if (inspect) {
         const suggested = Object.fromEntries(names.map((name) => [
@@ -338,6 +354,14 @@ export function generateRouteTable(modulesDir, { requireParams = false, inspect 
         problems.map((problem) => `  - ${problem}`).join("\n"),
     );
   }
+  if (unmet.length > 0) {
+    throw new Error(
+      "terp routes: a route with a parameter declares what the parameter is, such as " +
+        `params: { recordId: "uuid" } (${KINDS}):\n` +
+        unmet.map((one) => `  - ${one}`).join("\n") +
+        "\nFor a suggestion: npm --prefix frontend run routes -- --inspect",
+    );
+  }
   return renderRouteTable(routes);
 }
 
@@ -350,8 +374,9 @@ function checkAddition(modulesDir, candidate, requireParams) {
     const { routes, problems } = extractRoutes(fs.readFileSync(file, "utf8"), label);
     if (problems.length) throw new Error(problems.join("\n"));
     for (const route of routes) {
-      if (requireParams && paramNamesOf(route.path).length && !route.params) {
-        throw new Error(`${label}  ${route.path} needs params`);
+      // Of the module that comes in only. The app's own routes are its own table's business.
+      if (requireParams && file === candidate && paramNamesOf(route.path).length && !route.params) {
+        throw new Error(`${needsParams(label, route)} (${KINDS})`);
       }
       // Parameter spelling and trailing slashes do not distinguish destinations.
       const key = routeShape(route.path);
@@ -404,16 +429,20 @@ export function run(argv, { cwd = process.cwd(), log = console.log } = {}) {
   if (options.inspect && options.check) {
     throw new Error("Run --inspect separately from --check");
   }
+  const onDisk = fs.existsSync(outPath) ? fs.readFileSync(outPath, "utf8") : null;
+  const undeclared = [];
   const rendered = generateRouteTable(path.resolve(cwd, options.modulesDir), {
     requireParams: options.requireParams && !options.inspect,
+    committed: onDisk ?? "",
+    undeclared: (route) => undeclared.push(route),
     inspect: options.inspect ? log : undefined,
   });
   if (options.inspect) return 0;
-  const onDisk = fs.existsSync(outPath) ? fs.readFileSync(outPath, "utf8") : null;
+  const kept = undeclared.length > 0 ? ` (without declared params: ${undeclared.join(", ")})` : "";
 
   if (options.check) {
     if (onDisk === rendered) {
-      log(`terp routes: ${options.out} is current`);
+      log(`terp routes: ${options.out} is current${kept}`);
       return 0;
     }
     log(
@@ -425,14 +454,14 @@ export function run(argv, { cwd = process.cwd(), log = console.log } = {}) {
   }
 
   if (onDisk === rendered) {
-    log(`terp routes: ${options.out} unchanged`);
+    log(`terp routes: ${options.out} unchanged${kept}`);
     return 0;
   }
   fs.mkdirSync(path.dirname(outPath), { recursive: true });
   // newline unchanged: the rendered text is LF-only, so the committed artifact stays
   // byte-stable on Windows and the --check comparison never trips on line endings.
   fs.writeFileSync(outPath, rendered, "utf8");
-  log(`terp routes: wrote ${options.out}`);
+  log(`terp routes: wrote ${options.out}${kept}`);
   return 0;
 }
 
