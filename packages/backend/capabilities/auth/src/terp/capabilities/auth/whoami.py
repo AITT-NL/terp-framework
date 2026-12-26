@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from fastapi import APIRouter, Depends, Request
+from sqlmodel import Session
 
 from terp.core import (
     ADMIN,
@@ -26,9 +27,11 @@ from terp.core import (
     get_principal,
     operation,
     request_authorization,
+    app_wide,
 )
 from terp.core.platform_permissions import PREFIX, SignedIn
-from terp.core.request_authorization import declared_rank_only
+from terp.core.request_authorization import RequestAuthorization, declared_rank_only
+from terp.core.tenants import TenantAccess, is_per_tenant
 from terp.core.routing import (
     MUTATING_METHODS,
     effective_policy,
@@ -37,7 +40,7 @@ from terp.core.routing import (
 )
 
 from terp.capabilities.auth.operations import AUTH_ME
-from terp.capabilities.auth.schemas import CurrentUser
+from terp.capabilities.auth.schemas import CurrentTenancy, CurrentTenant, CurrentUser
 from terp.capabilities.auth.seams import CurrentUserResolver
 
 #: A screen can ask for one of these by name in any app, so it has to know where they stand.
@@ -60,13 +63,42 @@ def _asked_for(spec: ModuleSpec) -> set[str]:
 
 
 def _named(requirement: AuthorizationRequirement | None) -> set[str]:
-    return set() if requirement is None or requirement.kind == "role" else {requirement.name}
+    name = requirement and (requirement.asked_as if requirement.kind == "role" else requirement.name)
+    return {name} if name else set()
+
+
+def _where(
+    session: Session, user: CurrentUser, context: RequestAuthorization, specs: Sequence[ModuleSpec]
+) -> CurrentTenancy | None:
+    """The caller's tenant, what they are there, and whether there is another to choose."""
+    if context.tenancy is None:
+        return None
+    several = len(context.tenancy.tenants_of(session, user.id)) > 1
+    if (held := context.tenant) is None:
+        # Named all the same: no role counts there, and a screen has no other way to know which they are.
+        return CurrentTenancy(several=several, module_ranks={spec.name: 0 for spec in specs if is_per_tenant(spec)})
+    model = context.permission_model
+    rank = declared_rank_only(held.rank, model)
+    named = model.role_for_rank(held.rank).name if model is not None and model.has_rank(held.rank) else None
+    return CurrentTenancy(
+        current=CurrentTenant(id=held.id, name=held.name, role_name=named),
+        several=several,
+        module_ranks={spec.name: rank for spec in specs if is_per_tenant(spec)},
+    )
 
 
 def with_the_apps_answer(
-    user: CurrentUser, model: PermissionModel, specs: Sequence[ModuleSpec]
+    user: CurrentUser,
+    model: PermissionModel,
+    specs: Sequence[ModuleSpec],
+    tenant: TenantAccess | None = None,
+    *,
+    tenants: bool = False,
 ) -> CurrentUser:
-    """*user*, with the permissions they can use and the roles of their app."""
+    """*user*, with the permissions they can use and the roles of their app and of *tenant*.
+
+    *tenants* says that the app has them: without one, no role counts in a module that is per tenant.
+    """
 
     def usable_at(rank: int) -> set[str]:
         # Without a grant that the role is too low for: it would show a page that refuses them.
@@ -76,11 +108,27 @@ def with_the_apps_answer(
     permissions = usable_at(user.role_rank) | {
         name for name in user.permissions if name not in declared and not name.startswith(PREFIX)
     }
+    if tenants and tenant is None:
+        # Nothing works in a module that is per tenant before there is a tenant, whatever the role is.
+        there, elsewhere = set[str](), set[str]()
+        for spec in specs:
+            (there if is_per_tenant(spec) else elsewhere).update(_asked_for(spec))
+        permissions -= there - elsewhere
     highest = user.role_rank
+    module_ranks = {}
     for spec in specs:
-        # A role inside a module counts there and nowhere else, as in the guard.
+        # A role inside a module counts there and nowhere else, and so does one in a tenant in each
+        # module that is per tenant, as in the guard.
+        per_tenant = tenants and is_per_tenant(spec)
+        if per_tenant and tenant is None:
+            continue
+        held = [declared_rank_only(tenant.rank, model)] if per_tenant and tenant is not None else []
         if spec.access is not None and spec.access.assignable and spec.name in user.module_ranks:
-            inside = max(user.role_rank, declared_rank_only(user.module_ranks[spec.name], model))
+            # One that the app declares no more, or no longer takes, gives nothing.
+            module_ranks[spec.name] = declared_rank_only(user.module_ranks[spec.name], model)
+            held.append(module_ranks[spec.name])
+        if held:
+            inside = max(user.role_rank, *held)
             permissions |= usable_at(inside) & _asked_for(spec)
             highest = max(highest, inside)
     return user.model_copy(
@@ -93,6 +141,7 @@ def with_the_apps_answer(
                 if role.rank <= highest or role.name in _BY_NAME
             },
             "administrator_rank": model.administrator_role.rank,
+            "module_ranks": module_ranks,
         }
     )
 
@@ -125,9 +174,11 @@ def build_me_router(resolve_current_user: CurrentUserResolver) -> APIRouter:
         context = request_authorization(request)
         if context is None or context.permission_model is None:
             return user  # Mounted without create_app: there is no app here to ask.
-        return with_the_apps_answer(
-            user, context.permission_model, getattr(request.app.state, "terp_module_specs", ())
+        specs = getattr(request.app.state, "terp_module_specs", ())
+        answer = with_the_apps_answer(
+            user, context.permission_model, specs, context.tenant, tenants=context.tenancy is not None
         )
+        return answer.model_copy(update={"tenancy": _where(session, user, context, specs)})
 
     return router
 
@@ -138,6 +189,7 @@ def build_me_module(
     """Build the who-am-I ``ModuleSpec`` (``GET /api/v1/me``, any authenticated caller)."""
     return ModuleSpec(
         name=name,
+        tenancy=app_wide(reason="it says who somebody is in the app, and in which tenant they work"),
         router=build_me_router(resolve_current_user),
         # No route here writes. An app that declares ``editor`` has that role in its access
         # record for this tier, so there it stays.

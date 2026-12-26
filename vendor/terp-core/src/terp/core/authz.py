@@ -29,6 +29,7 @@ from terp.core.permissions import AuthorizationRequirement, Permission, Permissi
 from terp.core.personal import returned_personal_fields
 from terp.core.platform_permissions import included, platform_permissions
 from terp.core.row_access import effective_row_access
+from terp.core.tenants import module_tenancy
 from terp.core.routing import (
     MUTATING_METHODS,
     declared_operation,
@@ -247,11 +248,18 @@ def rows_json(spec: ModuleSpec) -> dict[str, dict[str, object]]:
     return rows
 
 
+def _tenancy_json(spec: ModuleSpec) -> dict[str, object] | None:
+    """What the module says about tenants, for an app that has them."""
+    said = module_tenancy(spec)
+    return None if said is None else {"per_tenant": said.per_tenant, "reason": said.reason}
+
+
 def module_json(
     spec: ModuleSpec,
     ladder: Sequence[Role] = (),
     *,
     plane: ControlPlane | None = None,
+    tenants: bool = False,
 ) -> dict[str, object]:
     """One module's declared authority: its policy, its permissions, its rows and its routes."""
     endpoints: list[dict[str, object]] = []
@@ -297,6 +305,8 @@ def module_json(
                 "platform_reason": spec.access.platform_reason,
             }
         ),
+        # Whether somebody's role in a tenant counts here (ADR 0284); only in an app with tenants.
+        **({"tenancy": _tenancy_json(spec)} if tenants else {}),
         "rows": rows_json(spec),
         "endpoints": endpoints,
     }
@@ -321,14 +331,14 @@ def _platform_json(model: PermissionModel) -> list[dict[str, object]]:
 
 
 def build_access_model(
-    plane: ControlPlane, specs: Sequence[ModuleSpec]
+    plane: ControlPlane, specs: Sequence[ModuleSpec], *, tenants: bool = False
 ) -> dict[str, object]:
     """The declared authority surface: the ladder, the permissions, and every module.
 
     Pure derivation over declarations — no database read, so it is the same for every caller
     for the lifetime of a boot. It is a **view, never a second source of truth** (ADR 0011):
     nothing here configures anything, and every allowance is ``decide``'s answer rather than
-    this module's opinion of it.
+    this module's opinion of it. *tenants* says that the app has them (``create_app(tenancy=...)``).
     """
     ladder = tuple(plane.permissions.roles)
     return {
@@ -353,7 +363,7 @@ def build_access_model(
         ],
         "platform": _platform_json(plane.permissions) if ladder else [],
         "modules": [
-            module_json(spec, ladder, plane=plane)
+            module_json(spec, ladder, plane=plane, tenants=tenants)
             for spec in sorted(plane.resolved(specs), key=lambda s: s.name)
         ],
     }

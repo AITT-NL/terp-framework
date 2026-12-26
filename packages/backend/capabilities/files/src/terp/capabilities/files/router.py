@@ -58,6 +58,7 @@ from terp.core import (
     ValidationFailedError,
     operation,
     route_policy,
+    app_wide,
 )
 
 from terp.capabilities.files.content_types import served_media_type
@@ -376,6 +377,7 @@ def delete_file(file_id: uuid.UUID, session: SessionDep) -> None:
 module = ModuleSpec(
     name="files",
     router=router,
+    tenancy=app_wide(reason="a stored file belongs to who uploaded it, and a row of a tenant that points to it lets others read it"),
     policy=Policy(read=FILES_READ, write=FILES_MANAGE),
     # The declared request-body allowance for /api/v1/files (ADR 0067): the default
     # stored-bytes cap plus multipart framing headroom, so a maximum-size upload fits

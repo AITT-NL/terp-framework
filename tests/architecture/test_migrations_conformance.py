@@ -63,7 +63,7 @@ from terp.migrations.cli import migrate_main
 _REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 APP_ROOT = _REPO_ROOT / "apps" / "example" / "app"
 
-_EXPECTED_LABELS = ["access", "audit", "files", "groups", "identity", "leases", "mfa", "outbox", "sync", "webhooks", "journals", "notes", "projects", "quotes", "tasks"]
+_EXPECTED_LABELS = ["access", "audit", "files", "groups", "identity", "leases", "mfa", "outbox", "sync", "tenancy", "webhooks", "journals", "notes", "projects", "quotes", "tasks"]
 _DOMAIN_TABLES = {
     "access_grant",
     "audit_event",
@@ -82,6 +82,8 @@ _DOMAIN_TABLES = {
     "task",
     "user_group",
     "user_group_member",
+    "tenancy_tenant",
+    "tenancy_member",
     "webhook_subscription",
     "webhook_delivery",
 }

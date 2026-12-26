@@ -30,6 +30,7 @@ from terp.core.errors import AuthenticationError, PermissionDeniedError
 from terp.core.permissions import PermissionModel
 from terp.core.request_authorization import declared_rank_only, request_authorization
 from terp.core.runtime import register_runtime_seam
+from terp.core.tenants import Tenancy, TenantAccess, TenantRequiredError
 
 _active = PermissionModel.default()
 
@@ -70,20 +71,24 @@ class ExceedsOwnAuthorityError(PermissionDeniedError):
 
 @dataclass(frozen=True)
 class Authority:
-    """What somebody holds, or what a write is about: a rank, names, and a rank per module."""
+    """What somebody holds, or what a write is about: a rank, names, and a rank per module and tenant."""
 
     rank: int | None = None
     permissions: frozenset[str] = frozenset()
     module_ranks: Mapping[str, int] = field(default_factory=dict)
+    tenant_ranks: Mapping[uuid.UUID, int] = field(default_factory=dict)
 
 
-def _held(session: Session, subject: uuid.UUID, rank: int | None, model: PermissionModel) -> Authority:
+def _held(
+    session: Session, subject: uuid.UUID, rank: int | None, model: PermissionModel, tenancy: Tenancy | None
+) -> Authority:
     """All that *subject* has, counting a grant its role is too low to use: it may rise."""
     by_role = () if rank is None else model.held_by_role(rank)
     return Authority(
         rank=rank,
         permissions=frozenset((*project_permissions(session, subject), *by_role)),
         module_ranks=project_module_ranks(session, subject),
+        tenant_ranks={} if tenancy is None else tenancy.ranks_of(session, subject),
     )
 
 
@@ -92,11 +97,12 @@ def _covers(model: PermissionModel, own: Authority, asked: Authority) -> bool:
     rank = -1 if own.rank is None else own.rank
     if asked.rank is not None and asked.rank > rank:
         return False
-    # A role in a module that the app declares no more gives the caller nothing (as in the guard).
-    # The one somebody else has still counts for what it was.
-    inside = {module: declared_rank_only(has, model) for module, has in own.module_ranks.items()}
-    if any(given > max(rank, inside.get(module, rank)) for module, given in asked.module_ranks.items()):
-        return False
+    # A role in a module or a tenant that the app declares no more gives the caller nothing (as in
+    # the guard). The one somebody else has still counts for what it was.
+    for has, given in ((own.module_ranks, asked.module_ranks), (own.tenant_ranks, asked.tenant_ranks)):
+        inside = {place: declared_rank_only(held, model) for place, held in has.items()}
+        if any(asks > max(rank, inside.get(place, rank)) for place, asks in given.items()):
+            return False
     reach = {p.name: max(p.min_role.rank, (p.held_from or p.min_role).rank) for p in model.catalog}
     # A grant the caller's own role is too low to use is not theirs to hand to somebody else.
     mine = model.usable(own.permissions, rank).union(model.held_by_role(rank))
@@ -117,6 +123,8 @@ class HandingOut:
     model: PermissionModel
     caller: uuid.UUID
     rank: int
+    tenancy: Tenancy | None = None
+    tenant: TenantAccess | None = None
 
     @property
     def _tops(self) -> bool:
@@ -125,7 +133,7 @@ class HandingOut:
 
     def _require(self, asked: Authority) -> None:
         if not self._tops and not _covers(
-            self.model, _held(self.session, self.caller, self.rank, self.model), asked
+            self.model, _held(self.session, self.caller, self.rank, self.model, self.tenancy), asked
         ):
             raise ExceedsOwnAuthorityError()
 
@@ -141,13 +149,19 @@ class HandingOut:
         """Refuse a role in *module* above the caller's own there: the new one, or the one it replaces."""
         self._require(Authority(module_ranks={module: max(ranks)}))
 
+    def tenant_role(self, *ranks: int) -> None:
+        """Refuse a role in this request's tenant above the caller's own there: the new one, or the one it replaces."""
+        if self.tenant is None:
+            raise TenantRequiredError()
+        self._require(Authority(tenant_ranks={self.tenant.id: max(ranks)}))
+
     def subject(self, subject: uuid.UUID, *, rank: int | None = None) -> None:
         """Refuse to manage an account or a group that holds more than the caller does.
 
         *rank* is the account's role; a group has none. The caller's own account passes.
         """
         if subject != self.caller and not self._tops:
-            self._require(_held(self.session, subject, rank, self.model))
+            self._require(_held(self.session, subject, rank, self.model, self.tenancy))
 
 
 async def handing_out(connection: HTTPConnection, session: SessionDep) -> HandingOut:
@@ -160,6 +174,8 @@ async def handing_out(connection: HTTPConnection, session: SessionDep) -> Handin
         model=context.permission_model or active_permission_model(),
         caller=context.principal.id,
         rank=context.principal.role.rank,
+        tenancy=context.tenancy,
+        tenant=context.tenant,
     )
 
 

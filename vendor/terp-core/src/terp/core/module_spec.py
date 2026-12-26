@@ -45,6 +45,7 @@ from terp.core.permissions import (
     requirement_from,
 )
 from terp.core.platform_permissions import PlatformPermission, SignedIn
+from terp.core.tenants import ModuleTenancy
 
 
 class Roles(IntEnum):
@@ -378,6 +379,11 @@ class ModuleSpec:
     as it does in a ``GET``. It is not part of :class:`Policy`, deliberately: a policy
     says who may call, a per-route ``route_policy`` replaces it outright, and neither
     may reopen what the module said it never does.
+
+    ``tenancy`` says whether each tenant has its own here (``PER_TENANT``), so that somebody's role in
+    the tenant counts, or all of them share it (``app_wide(reason=...)``), so that it does not
+    (ADR 0284). An app composed with ``create_app(tenancy=...)`` does not start without the
+    answer. Elsewhere it changes nothing.
     """
 
     name: str
@@ -390,7 +396,10 @@ class ModuleSpec:
     permissions: Sequence[Permission] = field(default_factory=tuple)
     access: ModuleAccess | None = None
     policy: Policy | None = None
+    #: From before ``tenancy``, for an app that has it. The framework reads nothing from it.
     tenant_scoped: bool = False
+    #: Whose rows it has (ADR 0284). By name only, so what an app passes by position keeps its place.
+    tenancy: ModuleTenancy | None = field(default=None, kw_only=True)
     read_only: bool = False
     max_request_bytes: int | None = None
     large_body_after_guard: bool = False
@@ -407,6 +416,13 @@ class ModuleSpec:
             object.__setattr__(self, "rate_limit", tuple(self.rate_limit.items()))
         if self.decisions is not None and not isinstance(self.decisions, Decisions):
             raise TypeError("ModuleSpec.decisions takes Decisions(...), Decisions.selective() or Decisions.code_only()")
+        if self.tenancy is not None and not isinstance(self.tenancy, ModuleTenancy):
+            raise TypeError("ModuleSpec.tenancy takes PER_TENANT or app_wide(reason=...)")
+        if self.tenancy is not None and self.tenancy.per_tenant and self.access and self.access.is_platform_only:
+            raise ValueError(
+                f"module {self.name!r} administers the platform (platform_only), so a role in one "
+                "tenant can give nobody anything in it: it is not PER_TENANT"
+            )
         if not self.name or not self.name.isidentifier():
             raise ValueError(
                 f"ModuleSpec.name must be a valid identifier, got {self.name!r}"

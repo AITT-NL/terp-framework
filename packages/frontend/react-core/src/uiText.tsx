@@ -532,6 +532,12 @@ export interface TerpStrings {
   errorCodePermissionDenied: string;
   /** Error code `exceeds_own_authority`: giving or managing more than one holds oneself. */
   errorCodeExceedsOwnAuthority: string;
+  /** Error code `tenant_required`: the caller belongs to several tenants and the request names none. */
+  errorCodeTenantRequired: string;
+  /** Error code `no_tenant`: the caller belongs to no tenant, and this part of the app needs one. */
+  errorCodeNoTenant: string;
+  /** Error code `not_a_member`: the caller does not belong to the tenant the request names, or it is closed. */
+  errorCodeNotAMember: string;
   /** Error code `not_found`. */
   errorCodeNotFound: string;
   /** Error code `conflict`. */
@@ -763,6 +769,9 @@ export const DEFAULT_STRINGS: TerpStrings = {
   errorCodePermissionDenied: "You do not have permission to do this.",
   errorCodeExceedsOwnAuthority:
     "You can only give, take or manage what you hold yourself. Ask an administrator to do this.",
+  errorCodeTenantRequired: "Choose which one you want to work in first.",
+  errorCodeNoTenant: "You have not been added here yet. Ask an administrator to add you.",
+  errorCodeNotAMember: "You no longer have access here. Choose another one, or ask an administrator.",
   errorCodeNotFound: "This item could not be found.",
   errorCodeConflict: "This conflicts with the current state. Refresh and try again.",
   errorCodeStaleData: "This item was changed by someone else. Refresh and try again.",

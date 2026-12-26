@@ -31,6 +31,7 @@ from typing import ClassVar
 import pytest
 from sqlalchemy import Engine
 from sqlalchemy.pool import StaticPool
+from starlette.requests import HTTPConnection
 from sqlmodel import Field, Session, SQLModel, create_engine, select
 
 from terp.core import (
@@ -466,7 +467,7 @@ def test_every_request_binds_its_reader_and_unbinds_it(principal, role) -> None:
     binder = build_audit_actor_binder()
 
     async def serve() -> tuple[object, object]:
-        dependency = binder(principal)
+        dependency = binder(HTTPConnection({"type": "http"}), principal)
         await dependency.__anext__()
         seen = current_row_reader()
         with pytest.raises(StopAsyncIteration):

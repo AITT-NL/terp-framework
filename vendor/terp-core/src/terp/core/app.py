@@ -16,9 +16,8 @@ from __future__ import annotations
 import collections.abc
 import logging
 import re
-import uuid
 from collections.abc import AsyncIterator, Callable, Mapping, Sequence
-from dataclasses import dataclass
+from contextlib import nullcontext
 from typing import get_args, get_origin, get_type_hints
 
 from fastapi import APIRouter, Depends, FastAPI
@@ -26,7 +25,7 @@ from starlette.requests import HTTPConnection
 from fastapi.routing import APIRoute, APIWebSocketRoute
 from pydantic import BaseModel
 from sqlalchemy import Engine
-from sqlmodel import Session, SQLModel
+from sqlmodel import SQLModel
 from starlette.middleware import Middleware
 from starlette.responses import Response
 
@@ -39,8 +38,6 @@ from terp.core.audit import (
 from terp.core.base_models import OwnedMixin
 from terp.core.config import get_settings, unstated_environment
 from terp.core.control_plane import ControlPlane
-from terp.core.db import _guard_session
-from terp.core.errors import AuthenticationError, PermissionDeniedError
 from terp.core._error_handlers import register_error_handlers
 from terp.core._service_declarations import inert_declarations
 from terp.core.cache import CacheStore, configure_cache, is_shared_cache_store
@@ -62,7 +59,6 @@ from terp.core.leases import (
     is_durable_lease_store,
 )
 from terp.core.logging import configure_logging
-from terp.core._request_log import note_guard_decision
 from terp.core.scheduling import (
     ScheduleLedger,
     configure_schedules,
@@ -76,8 +72,18 @@ from terp.core._internal.session_guard import read_only_request
 from terp.core._internal.row_reader import bind_request_reader  # arch-allow-no-internal-imports: the kernel composition root binds each request's reader for the owner read filter; app modules must not bind a reader or its role
 from terp.core.account_roles import account_role_refusal
 from terp.core.row_access import row_access_refusal
-from terp.core.module_spec import ModuleSpec, Policy, decide
-from terp.core.request_authorization import _AUTHORIZATION_SCOPE_KEY, RequestAuthorization, admit, declared_rank_only, request_authorization, retain_authorization
+from terp.core.module_spec import ModuleSpec
+from terp.core.guarding import (
+    ModuleRankResolver,
+    PermissionEnforcer,
+    Principal,
+    build_guard,
+    enforces_token_revocation,
+    get_principal,
+    mark_token_revocation_provider,
+)
+from terp.core.request_authorization import declared_rank_only, request_authorization
+from terp.core.tenants import Tenancy, is_per_tenant, tenancy_refusal
 from terp.core.decisions import decision_set_refusal
 from terp.core.handing_out import configure_permissions
 from terp.core.passwords import configure_password_policy
@@ -113,180 +119,9 @@ from terp.core._store_warnings import (
     _warn_unshared_idempotency_in_production,
     _warn_unshared_throttle_in_production,
 )
-from terp.core.permissions import LabelCoverage, PermissionModel, Role, as_role
+from terp.core.permissions import LabelCoverage
 
 _logger = logging.getLogger("terp.core")
-
-# The seam the access capability fills so the guard can enforce a permission as a
-# real per-subject grant: (session, subject_id, permission_name) -> holds it?
-PermissionEnforcer = Callable[[Session, uuid.UUID, str], bool]
-
-# The seam the access capability fills so a per-module role can raise a caller's authority
-# inside one module (ADR 0121): (session, subject_id, module_name) -> the highest rank that
-# subject holds in that module, over the expanded subject set, or 0 for none. Shaped like
-# ``PermissionEnforcer`` and wired the same way, so the kernel never imports the capability.
-ModuleRankResolver = Callable[[Session, uuid.UUID, str], int]
-
-
-@dataclass(frozen=True)
-class Principal:
-    """The signed-in caller the guard checks.
-
-    Identity + role only. ``role`` is a typed :class:`~terp.core.Role`; the legacy
-    ``Roles`` enum is accepted and normalized, so a consumer can issue a principal
-    bearing any role from its own permission model. *Authentication* (verifying
-    credentials, issuing tokens) is the auth capability's job.
-
-    ``kind`` records **what** the caller is — a person (``"user"``, the default) or a
-    machine integration (``"service"``, ADR 0088). Authorization deliberately ignores
-    it: a service account is checked against the same role rank and the same permission
-    grants as anyone else, because a separate authorization path for machines is how
-    machines end up with more authority than anyone intended. It is carried so audit
-    and app code can *tell*, and so an app that genuinely must refuse one kind (a
-    human-consent action, say) can say so explicitly instead of inferring it.
-    """
-
-    id: uuid.UUID
-    role: Role
-    kind: str = "user"
-
-    def __post_init__(self) -> None:
-        object.__setattr__(self, "role", as_role(self.role))
-
-
-def get_principal(connection: HTTPConnection) -> Principal | None:
-    """Auth seam: the caller the policy guard decided on, or ``None`` when nobody is signed in.
-
-    The guard records what ``create_app``'s *principal_provider* answered, and this reads that
-    record (ADR 0276). ``None`` where no guard ran. A test may override this dependency.
-    """
-    context = request_authorization(connection)
-    return None if context is None else context.principal
-
-
-# An attribute stamped on a principal provider that re-validates the token against the
-# store every request (so a revoked / deactivated / re-issued token is rejected
-# mid-session, ADR 0031). The marker mirrors the ``DurableAuditSink`` audit-sink marker
-# (ADR 0007/0014): a capability stamps it, the kernel boot guard checks it, and neither
-# imports the other.
-_TOKEN_REVOCATION_ATTR = "__terp_enforces_token_revocation__"
-
-
-def mark_token_revocation_provider(
-    provider: Callable[..., Principal | None],
-) -> Callable[..., Principal | None]:
-    """Mark *provider* as enforcing token revocation, and return it.
-
-    The auth capability stamps the provider that ``build_get_principal(token_validator=…)``
-    returns. ``create_app(require_token_revocation=True)`` consults the marker and fails
-    closed at boot when the configured provider lacks it — so an app that *declares* it
-    needs prompt revocation can never silently ship the stateless, no-revocation provider.
-    """
-    setattr(provider, _TOKEN_REVOCATION_ATTR, True)
-    return provider
-
-
-def enforces_token_revocation(provider: Callable[..., Principal | None]) -> bool:
-    """Return whether *provider* is a principal provider marked as revocation-enforcing."""
-    return bool(getattr(provider, _TOKEN_REVOCATION_ATTR, False))
-
-
-def build_guard(
-    policy: Policy,
-    principal_provider: Callable[..., Principal | None] = get_principal,
-    permission_enforcer: PermissionEnforcer | None = None,
-    permission_model: PermissionModel | None = None,
-    module_name: str | None = None,
-    module_rank_resolver: ModuleRankResolver | None = None,
-) -> Callable[..., None]:
-    """Build a FastAPI dependency enforcing *policy* (deny-by-default).
-
-    *principal_provider* is the seam an auth capability fills (default: the
-    kernel's unauthenticated ``get_principal``).
-
-    A **role** requirement is enforced by rank. A **permission** requirement
-    (``Policy(write=Permission(...))``) is enforced as a real per-subject grant:
-    the caller must clear the permission's ``min_role`` rank floor **and** hold the
-    named permission, checked through *permission_enforcer* (the seam the access
-    capability fills — ``terp.capabilities.access.enforce_permission``). The
-    permission name is therefore never silently degraded to "any role of that
-    rank"; without an enforcer a permission requirement denies fail-closed (and
-    ``create_app`` refuses to boot, so the misconfiguration is caught early).
-    """
-
-    def guard(
-        connection: HTTPConnection,
-        session: Session = Depends(_guard_session),
-        principal: Principal | None = Depends(principal_provider),
-    ) -> None:
-        # Resolve the matched endpoint once. Both checks use this exact policy.
-        scope = getattr(connection, "scope", None) or {}
-        context = RequestAuthorization(
-            principal=principal,
-            permission_model=permission_model,
-            module_rank=(
-                None
-                if module_rank_resolver is None or module_name is None
-                else lambda active_session, subject_id: declared_rank_only(
-                    module_rank_resolver(active_session, subject_id, module_name),
-                    permission_model,
-                )
-            ),
-        )
-        scope[_AUTHORIZATION_SCOPE_KEY] = context
-        declared = effective_policy(policy, getattr(scope.get("route"), "endpoint", None))
-        applied = None if declared is None else declared.resolved(permission_model)
-        method = request_method(connection)
-
-        def evaluate(active: Session):
-            return decide(
-                applied,
-                method=method,
-                role=None if principal is None else principal.role,
-                role_is_registered=(
-                    permission_model is None
-                    or principal is None
-                    or permission_model.has_role(principal.role)
-                ),
-                # A callable, so the grant query is issued only if a permission requirement is
-                # actually reached: a role-only route still never touches the database.
-                holds_permission=(
-                    None
-                    if principal is None or permission_enforcer is None
-                    else lambda name: permission_enforcer(active, principal.id, name)
-                ),
-                # Also a callable, and consulted only when the global rank falls short — a
-                # per-module role adds authority and never removes it, so a caller who already
-                # clears the floor cannot be changed by one and is not queried for.
-                module_rank=(
-                    None
-                    if principal is None
-                    or context.module_rank is None
-                    else lambda: context.module_rank(active, principal.id)
-                ),
-            )
-
-        decision = evaluate(session)
-        # Every decision, allow and deny, is recorded with the rule that made it: on the
-        # request's access line, or as its own record where there is none (a WebSocket).
-        note_guard_decision(
-            scope,
-            decision,
-            module=module_name,
-            policy="module" if declared is policy else "route",
-            tier="write" if request_method(connection) in MUTATING_METHODS else "read",
-            actor_id=None if principal is None else principal.id,
-        )
-        if decision.allowed:
-            admit(scope)
-            if method in MUTATING_METHODS and not applied.is_public:
-                retain_authorization(scope, session, lambda active: evaluate(active).allowed)
-            return
-        if decision.reason == "unauthenticated":
-            raise AuthenticationError()
-        raise PermissionDeniedError()
-
-    return guard
 
 
 def build_audit_actor_binder(
@@ -295,17 +130,32 @@ def build_audit_actor_binder(
     """Bind the caller as audit actor and as reader of owner rows (ADR 0238), per request.
 
     Mounted on every router, through the principal seam the guard uses, so an audit record
-    knows who acted and the owner read filter whose rows to show. Request-scoped, so neither
+    knows who acted and the owner read filter whose rows to show. In an app with tenants it
+    also binds the tenant the guard found (ADR 0284). Request-scoped, so none of it
     leaks across requests; **async** so each set/reset pair runs in one context. Kept from
     app modules (``KERNEL_ONLY_CONTROLS``): it binds whichever principal it is handed.
     """
 
     async def binder(
+        connection: HTTPConnection,
         principal: Principal | None = Depends(principal_provider),
     ) -> AsyncIterator[None]:
         actor_id = principal.id if principal is not None else None
         role = principal.role if principal is not None else None
-        with bind_audit_actor(actor_id), bind_request_reader(actor_id, role):
+        # The guard ran before this and recorded which tenant the request is about.
+        context = request_authorization(connection)
+        tenancy = None if context is None else context.tenancy
+        tenant = None if context is None else context.tenant
+        in_tenant = (
+            declared_rank_only(tenant.rank, context.permission_model)
+            if tenant is not None and context.per_tenant
+            else None
+        )
+        with (
+            bind_audit_actor(actor_id),
+            bind_request_reader(actor_id, role, in_tenant),
+            nullcontext() if tenancy is None else tenancy.bind(None if tenant is None else tenant.id),
+        ):
             yield
 
     return binder
@@ -1578,6 +1428,7 @@ def create_app(
     *,
     title: str = "Terp app",
     principal_provider: Callable[..., Principal | None] = get_principal,
+    tenancy: Tenancy | None = None,
     discover_capabilities: bool = False,
     capability_names: Sequence[str] | None = None,
     control_plane: ControlPlane | None = None,
@@ -1619,6 +1470,11 @@ def create_app(
 
     Every spec's declared ``requires`` are checked against the installed set and
     a missing dependency raises :class:`BootError` before any router is mounted.
+
+    *tenancy* makes it an app with tenants (ADR 0284): somebody has a role in each tenant they
+    belong to, and the guard asks for it on every request. The tenancy capability ships one,
+    ``Memberships``, whose own modules are mounted too. Every module then has to say whether it is
+    per tenant (``ModuleSpec(tenancy=...)``), and boot refuses one that does not.
 
     The policy guard asks *principal_provider* once per request and records the caller;
     ``get_principal`` gives that caller to every route and dependency (ADR 0276). The
@@ -1785,6 +1641,8 @@ def create_app(
             collected.extend(iter_capability_specs(capability_names))
         except Exception as exc:
             raise BootError(f"capability discovery failed: {exc}") from exc
+    if tenancy is not None:
+        collected.extend(tenancy.modules)
 
     # Every check below is a question about the declarations alone, asked before anything is
     # configured, and every refusal is kept and raised together at the end (ADR 0222).
@@ -1827,6 +1685,7 @@ def create_app(
         refusals.add(row_access_refusal(collected, resolved_plane.permissions))
         refusals.add(unlisted_tables_refusal(collected))
         refusals.add(account_role_refusal(collected, resolved_plane.permissions))
+        refusals.add(None if tenancy is None else tenancy_refusal(collected))
         check(_validate_shared_throttle_store, throttle_store, require_shared_throttle_store)
         check(_validate_durable_jobs, job_queue, require_durable_jobs)
         check(_validate_shared_cache_store, cache_store, require_shared_cache_store)
@@ -1926,7 +1785,7 @@ def create_app(
     )
 
     app.state.terp_transition_authority = TransitionAuthority(
-        owners, resolved_plane.permissions, permission_enforcer, module_rank_resolver
+        owners, resolved_plane.permissions, permission_enforcer, module_rank_resolver, tenancy
     )
     transition_dependencies = [Depends(transition_binder(principal_provider))] if owners else []
     audit_actor_binder = Depends(build_audit_actor_binder(principal_provider))
@@ -1959,6 +1818,8 @@ def create_app(
                             module_rank_resolver
                             if spec.access is not None and spec.access.assignable
                             else None,
+                            tenancy,
+                            is_per_tenant(spec),
                         )
                     ),
                     audit_actor_binder,
@@ -1985,6 +1846,7 @@ def create_app(
     # guarded surface instead of a hand-passed module list — no mounted route can hide.
     app.state.terp_module_specs = tuple(collected)
     app.state.terp_control_plane = resolved_plane
+    app.state.terp_tenancy = tenancy
     freeze_app_route_registration(app)
     # Last: its routes and rules against their records (ADR 0212, 0231), its image (ADR 0218).
     local = settings.ENVIRONMENT == "local"

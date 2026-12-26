@@ -31,6 +31,7 @@ from terp.core import (
     is_shared_throttle_store,
     operation,
     route_policy,
+    app_wide,
 )
 from terp.core.account_roles import opens_accounts_at
 
@@ -292,6 +293,7 @@ def build_accounts_module(declaration: SelfService, *, name: str = "accounts") -
     credentials = RateLimit.credentials()
     return ModuleSpec(
         name=name,
+        tenancy=app_wide(reason="an account is one for the whole app, whatever tenants it belongs to"),
         router=build_accounts_router(declaration),
         policy=Policy.public_write(
             reason="self-service account routes must be reachable by someone with no account"

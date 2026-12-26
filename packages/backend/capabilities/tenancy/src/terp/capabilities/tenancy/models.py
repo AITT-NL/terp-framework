@@ -9,6 +9,7 @@ create; the mixin owns the read predicate.
 from __future__ import annotations
 
 import uuid
+from typing import ClassVar
 
 from sqlalchemy import false
 from sqlmodel import Field, SQLModel
@@ -26,6 +27,9 @@ class TenantScopedMixin(SQLModel):
     so a model is tenant-scoped purely by inheriting this — the kernel needs no
     tenant-specific import.
     """
+
+    #: What the kernel knows a table of a tenant by (:func:`terp.core.tenants.is_tenant_scoped`).
+    __terp_tenant_scoped__: ClassVar[bool] = True
 
     tenant_id: uuid.UUID = Field(index=True, nullable=False)
 

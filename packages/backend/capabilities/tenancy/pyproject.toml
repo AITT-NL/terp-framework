@@ -13,6 +13,12 @@ dependencies = [
     "starlette>=1.3.1",
 ]
 
+# Owns `tenancy_tenant` and `tenancy_member`, so it ships an independent, linear Alembic history
+# (its own `alembic_version_tenancy` table), discovered by `terp migrate` (ADR 0027). They live in a
+# package of their own, which an app that only wants `TenantScopedMixin` never imports (ADR 0284).
+[project.entry-points."terp.migrations"]
+tenancy = "terp.capabilities.tenancy.members"
+
 # PEP 420 namespace package: this distribution owns only `terp.capabilities.tenancy`.
 [tool.hatch.build.targets.wheel]
 sources = ["src"]

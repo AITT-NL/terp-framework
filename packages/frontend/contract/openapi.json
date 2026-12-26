@@ -554,6 +554,66 @@
         "title": "AuditTargetCount",
         "type": "object"
       },
+      "CurrentTenancy": {
+        "description": "Where the caller works, in an app with tenants (ADR 0284).",
+        "properties": {
+          "current": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CurrentTenant"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "module_ranks": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "default": {},
+            "title": "Module Ranks",
+            "type": "object"
+          },
+          "several": {
+            "default": false,
+            "title": "Several",
+            "type": "boolean"
+          }
+        },
+        "title": "CurrentTenancy",
+        "type": "object"
+      },
+      "CurrentTenant": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "role_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role Name"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "CurrentTenant",
+        "type": "object"
+      },
       "CurrentUser": {
         "description": "The authenticated caller's own identity \u2014 the ``/me`` (who-am-I) response.\n\nThe frontend's session contract pairs this with :class:`AccessToken`. It is the\nserver-validated current identity (resolved through the wired principal provider \u2014\nthe revocable one in the bundled stack), so it reflects the live store, not just the\ntoken's claims. The caller's role is on the wire as both the numeric ``role_rank``\n(the comparable primitive, ADR 0004 / 0022) and a human-readable ``role_name``.",
         "properties": {
@@ -608,6 +668,16 @@
             "default": {},
             "title": "Role Ranks",
             "type": "object"
+          },
+          "tenancy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CurrentTenancy"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [

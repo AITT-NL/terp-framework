@@ -33,6 +33,7 @@ from terp.core import (
     Policy,
     SessionDep,
     operation,
+    app_wide,
 )
 
 from terp.capabilities.leases.jobs import LEASE_REAP
@@ -96,6 +97,7 @@ def reap_expired_now(
 module = ModuleSpec(
     name="leases",
     router=router,
+    tenancy=app_wide(reason="leases keep the processes of the whole app apart"),
     jobs=(LEASE_REAP,),
     policy=Policy(read=LEASES_READ, write=LEASES_MANAGE),
 )

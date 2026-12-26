@@ -15,7 +15,8 @@ from terp.core.errors import PermissionDeniedError
 from terp.core.permissions import PermissionModel
 
 if TYPE_CHECKING:
-    from terp.core.app import Principal
+    from terp.core.guarding import Principal
+    from terp.core.tenants import Tenancy, TenantAccess
 
 _AUTHORIZATION_SCOPE_KEY = "terp.authorization_context"
 
@@ -24,17 +25,23 @@ _AUTHORIZATION_SCOPE_KEY = "terp.authorization_context"
 class RequestAuthorization:
     """The caller the guard decided on, the module's model and its constrained rank resolver.
 
-    The composition root binds this before route dependencies execute. A module
-    that has not opted into assignment supplies no resolver. A permission's
-    dotted name does not select a module or confer assignment authority.
+    The composition root binds this before route dependencies execute. ``module_rank`` is there
+    for a module whose roles can be assigned and, in an app with tenants, for one that is per
+    tenant. A permission's dotted name does not select a module or confer assignment authority.
 
     ``principal`` is what ``terp.core.get_principal`` gives a route: the answer the app's
     provider gave the guard, or ``None`` when nobody is signed in (ADR 0276).
+
+    ``tenant`` is the one the request is about, in an app that has a ``tenancy`` (ADR 0284), and
+    ``per_tenant`` says whether the caller's role in it counts in this module.
     """
 
     permission_model: PermissionModel | None
     module_rank: Callable[[Session, uuid.UUID], int] | None = None
     principal: Principal | None = None
+    tenancy: Tenancy | None = None
+    tenant: TenantAccess | None = None
+    per_tenant: bool = False
 
 
 def request_authorization(

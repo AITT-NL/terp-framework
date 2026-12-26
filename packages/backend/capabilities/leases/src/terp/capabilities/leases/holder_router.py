@@ -56,6 +56,7 @@ from terp.core import (
     SessionDep,
     get_principal,
     operation,
+    app_wide,
 )
 
 from terp.capabilities.leases.operations import LEASES_HEARTBEAT
@@ -140,6 +141,7 @@ def holder_module(*, resolve_holder: HolderResolver, name: str = "custody") -> M
     """
     return ModuleSpec(
         name=name,
+        tenancy=app_wide(reason="leases keep the processes of the whole app apart"),
         router=build_holder_router(resolve_holder),
         policy=Policy(read=SIGNED_IN, write=SIGNED_IN),
     )

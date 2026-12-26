@@ -25,7 +25,8 @@
               "permissions": [],
               "module_ranks": {},
               "role_ranks": {"viewer": 10, "editor": 20, "admin": 30},
-              "administrator_rank": 30
+              "administrator_rank": 30,
+              "tenancy": null
             }
           }
         }
@@ -445,7 +446,8 @@
               "permissions": [],
               "module_ranks": {},
               "role_ranks": {"viewer": 10, "editor": 20, "admin": 30},
-              "administrator_rank": 30
+              "administrator_rank": 30,
+              "tenancy": null
             }
           }
         }
@@ -581,7 +583,8 @@
               "permissions": ["notes.delete"],
               "module_ranks": {},
               "role_ranks": {"viewer": 10, "editor": 20, "admin": 30},
-              "administrator_rank": 30
+              "administrator_rank": 30,
+              "tenancy": null
             }
           }
         }
@@ -604,7 +607,8 @@
               "permissions": [],
               "module_ranks": {"notes": 20},
               "role_ranks": {"viewer": 10, "editor": 20, "admin": 30},
-              "administrator_rank": 30
+              "administrator_rank": 30,
+              "tenancy": null
             }
           }
         }
@@ -627,7 +631,8 @@
               "permissions": [],
               "module_ranks": {"projects": 20},
               "role_ranks": {"viewer": 10, "editor": 20, "admin": 30},
-              "administrator_rank": 30
+              "administrator_rank": 30,
+              "tenancy": null
             }
           }
         }

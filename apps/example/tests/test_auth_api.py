@@ -79,6 +79,8 @@ def test_me_returns_the_authenticated_user(app_db: FastAPI, make_user) -> None:
         # a screen asks for one by name.
         "role_ranks": {"viewer": 10, "editor": 20, "admin": 30},
         "administrator_rank": 30,
+        # This app has no tenants (ADR 0284).
+        "tenancy": None,
     }
 
 

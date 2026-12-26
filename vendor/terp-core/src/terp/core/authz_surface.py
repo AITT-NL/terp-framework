@@ -96,6 +96,8 @@ def authz_surface(graph: Mapping[str, Any]) -> dict[str, Any]:
             "name": module["name"],
             "policy": module.get("policy"),
             "access": module.get("access"),
+            # Only where a role in a tenant counts, so only in an app with tenants.
+            **({"per_tenant": True} if (module.get("tenancy") or {}).get("per_tenant") else {}),
             "rows": {
                 table: {key: rows[key] for key in ("access", "seen_by", "relations") if key in rows}
                 for table, rows in sorted((module.get("rows") or {}).items())
@@ -302,7 +304,7 @@ def _problem(
         return _unreadable(str(exc))
     if not isinstance(record, dict):
         return _unreadable("it is not a JSON object")
-    model = build_access_model(plane, specs)
+    model = build_access_model(plane, specs, tenants=getattr(app.state, "terp_tenancy", None) is not None)
     current = authz_surface(model)
     modules: Any = model["modules"]
     unseen = unseen_routes(unplaced_routes(served_routes(app), modules), current)

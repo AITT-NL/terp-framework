@@ -108,16 +108,18 @@ def note_guard_decision(
     policy: str,
     tier: str,
     actor_id: object | None,
+    tenant_id: object | None = None,
 ) -> None:
     """Record one guard decision: on the request's access line, or as its own record.
 
     *actor_id* is the authenticated principal's id, or ``None`` when there is none; the
-    tenant is read only beside an actor, so an unauthenticated request never names one.
+    tenant is read only beside an actor, so an unauthenticated request never names one. It is
+    *tenant_id*, the one the guard found, or else the one that is bound already.
     """
     try:
         guard = guard_fields(decision, module=module, policy=policy, tier=tier)
         actor = _uuid_text(actor_id) if actor_id is not None else None
-        tenant = _uuid_text(active_log_tenant()) if actor is not None else None
+        tenant = _uuid_text(tenant_id or active_log_tenant()) if actor is not None else None
         notes = scope.get(ACCESS_SCOPE_KEY) if isinstance(scope, dict) else None
         if isinstance(notes, dict):
             notes["guard"] = guard
