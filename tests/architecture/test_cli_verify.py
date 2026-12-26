@@ -2579,6 +2579,7 @@ def test_verify_dispatches_deployment_through_its_own_runner(
     assert envelope["ok"] is True
     # The no-op success shape for an app that has not declared its deployment.
     assert "deployment not declared" in json.dumps(envelope)
+    assert envelope["checks"][0]["applicable"] is False
 
 
 def test_verify_dispatches_deploy_safety_through_its_own_runner(
