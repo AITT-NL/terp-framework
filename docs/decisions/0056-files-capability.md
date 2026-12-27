@@ -95,3 +95,30 @@ Uploads are size-capped at the boundary (25 MiB) before any byte is buffered or 
 - Deferred: a streaming upload/download path (today's surface buffers within the 25 MiB
   cap), an S3/Azure-blob adapter package, per-file visibility beyond the admin+owner
   posture, and content-addressed dedup.
+
+## Amendment (2026-12-27): the bytes go as the last step before the commit
+
+§2 lets the delete of the row decide first, and removes the bytes after it. In the code that was
+true for the owner check only. The bytes went as soon as the service had staged the delete, so
+before the database had accepted it. When the write was undone after that, the row came back
+without its bytes, and a person had lost a file. A later write that fails in the same
+`write_transaction` or job does that, and so do a savepoint that is rolled back, a right that is
+withdrawn before the commit, and somebody who renames the same file at the same moment.
+
+- **The removal waits for the commit.** `before_write_commit` in `terp.core.db` keeps an effect with
+  the transaction of the session, and runs it after the last statement and the last check. A
+  savepoint that is released hands its effects to its parent, and one that is rolled back drops
+  them. It is the counterpart of `on_write_rollback`, and an app can use both.
+- **What stays the same.** A store that fails still undoes the whole unit, so the delete can be
+  tried again with the same id, and a committed delete leaves no bytes behind. A storage profile
+  that nobody registered is still refused where the removal is asked for.
+- **What is different.** In a unit of several writes, a store that fails is reported when the unit
+  commits, and not at `remove`. A savepoint around `remove` does not catch it any more.
+
+Two gaps are left. The commit itself can still fail, for example when the connection breaks at that
+moment. And when a unit removes several files and the store fails halfway, the first ones have lost
+their bytes, and their rows are back. The same removal finishes the work when it is tried again.
+
+Two other ways were left out. Removing the bytes after the commit loses them for good when the
+process stops in between: no row names their key any more. A table of removals that wait, or the
+outbox, closes both gaps, but it asks every app with files for a table and a worker.

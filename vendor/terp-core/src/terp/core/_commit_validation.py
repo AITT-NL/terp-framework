@@ -127,6 +127,9 @@ class CommitValidation(WriteJournal):
         if validate:
             self._check(journal)
             journal.validating = True
+        # Nothing refuses the rows any more, and an effect that fails still undoes them.
+        for effect in journal.effects:
+            effect()
 
     @staticmethod
     def _authorize(session: Session, journal: _TransactionWrites) -> None:
@@ -160,6 +163,7 @@ class CommitValidation(WriteJournal):
             parent.rollback.callback(rollback.close)
             parent.changes.extend(changes)
             parent.checks.extend(journal.checks)
+            parent.effects.extend(journal.effects)
             parent.origins.update(journal.origins)
             parent.refused = parent.refused or journal.refused
         elif changes and (self.reports or not journal.validating):

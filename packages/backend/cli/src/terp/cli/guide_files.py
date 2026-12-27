@@ -65,6 +65,9 @@ File objects (files capability, ADR 0056/0057)
   uploads to an allowlist with one composition-root line — enforced in the service
   chokepoint (typed 415, before any byte lands), so no upload path can bypass it:
       configure_allowed_content_types(["application/pdf", "image/*"])
+- FileService().remove(session, file_id) deletes the row and the bytes as one unit. The bytes go as
+  the last step before the commit, so a write_transaction or a job that is undone keeps the file.
+  A store that fails undoes the whole unit, and you hear it where the unit commits, not at remove.
 - Referencing a file from your own model? Declare it — never a bare uuid column (the
   no_raw_file_references rule enforces this on table models):
       class Invoice(BaseTable, table=True):

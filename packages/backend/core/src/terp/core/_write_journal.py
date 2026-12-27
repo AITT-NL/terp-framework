@@ -98,6 +98,8 @@ class _TransactionWrites:
     refusal: str = ""
     refused: Exception | None = None
     rollback: ExitStack = field(default_factory=ExitStack)
+    #: What happens outside the database, as the last step before the commit.
+    effects: list[Callable[[], None]] = field(default_factory=list)
     sqlite_listeners: ExitStack = field(default_factory=ExitStack)
 
     def row_changes(self, state: InstanceState) -> list[_Change]:
@@ -170,6 +172,14 @@ class WriteJournal:
 
     def on_rollback(self, session: Session, cleanup: Callable[[], None]) -> None:
         self._journal(session).rollback.callback(cleanup)
+
+    def before_commit(self, session: Session, effect: Callable[[], None]) -> None:
+        if not isinstance(session, Session):
+            effect()  # A test double has no commit to wait for.
+            return
+        if session.get_transaction() is None:
+            raise RuntimeError("before_write_commit belongs inside a write, for example in _after_write")
+        self._journal(session).effects.append(effect)
 
     def holds_writes(self, session: Session) -> bool:
         """Whether the open transaction has a write that can still be rolled back."""
