@@ -11,11 +11,12 @@ import { useHasPermission } from "../Authorized";
 import { useAuth, useTerpClient } from "../TerpProvider";
 import { useStrings } from "../uiText";
 import { useToast } from "../toast";
-import { unwrap } from "../unwrap";
+import { ApiError, unwrap } from "../unwrap";
 
 import { NO_ACCESS } from "./accessModel";
 import type { ModuleRow } from "./accessModel";
 import { tilesFor, topRung } from "./accessTiles";
+import { Question, useProblem, useReason } from "./refusal";
 import { useAccessLadder } from "./useAccessLadder";
 import type { AdminRoleOption } from "./useAccessLadder";
 
@@ -40,7 +41,7 @@ export interface ModuleAccessPanelProps {
   globalRank?: number | null;
 }
 
-/** A failure's own message where it has one, so a 400 from the writer names what it refused. */
+/** Why the rungs could not be read: the failure's own message where it has one. */
 function failure(cause: unknown, fallback: string): string {
   return cause instanceof Error ? cause.message : fallback;
 }
@@ -156,12 +157,14 @@ function ModuleStrip({
 export function ModuleAccessPanel({ subjectId, globalRank = null }: ModuleAccessPanelProps) {
   const client = useTerpClient();
   const strings = useStrings();
+  const reason = useReason();
   const toast = useToast();
   const { rungs, modules, loading, error } = useAccessLadder(strings);
   const manages = useHasPermission("terp.access.manage");
   const me = useAuth().currentUser();
   const [held, setHeld] = useState<HeldModuleRole[]>([]);
   const [pending, setPending] = useState<Pending | null>(null);
+  const [problem, setProblem] = useProblem();
   const [busy, setBusy] = useState(false);
   const [version, setVersion] = useState(0);
   // The version whose read has actually landed. `-1` until the first one does, which is a
@@ -177,6 +180,9 @@ export function ModuleAccessPanel({ subjectId, globalRank = null }: ModuleAccess
   // strips cannot produce. A reset here would be a line no test could reach, so the honest
   // shape is not to have one: the operator leaves the screen and comes back, which remounts.
   const [heldError, setHeldError] = useState<string | null>(null);
+
+  // Each question starts without what was said of the one before it.
+  useEffect(() => setProblem(undefined), [pending]);
 
   useEffect(() => {
     let live = true;
@@ -265,6 +271,7 @@ export function ModuleAccessPanel({ subjectId, globalRank = null }: ModuleAccess
 
   async function write(module: string, rank: number | null) {
     setBusy(true);
+    setProblem(undefined);
     try {
       if (rank === null) {
         unwrap(
@@ -281,12 +288,18 @@ export function ModuleAccessPanel({ subjectId, globalRank = null }: ModuleAccess
         );
       }
       setVersion((current) => current + 1);
+      setPending(null);
       toast.success(strings.saved);
     } catch (cause: unknown) {
-      toast.warning(failure(cause, strings.requestFailed));
+      // There is no form here to check, so for this code the server's own words are the reason:
+      // they name the module or the rank that the app does not declare.
+      const why =
+        cause instanceof ApiError && cause.code === "validation_failed" ? cause.message : reason(cause);
+      // A role that is given without a question has no dialog to say it in.
+      if (pending === null) toast.warning(why);
+      else setProblem(why);
     } finally {
       setBusy(false);
-      setPending(null);
     }
   }
 
@@ -383,7 +396,9 @@ export function ModuleAccessPanel({ subjectId, globalRank = null }: ModuleAccess
             : strings.moduleAccessRevokeTitle.replace("{module}", pending?.label ?? "")
         }
         description={
-          pending?.kind === "assign" ? strings.moduleAccessConfirm : strings.moduleAccessRevoke
+          <Question problem={problem}>
+            {pending?.kind === "assign" ? strings.moduleAccessConfirm : strings.moduleAccessRevoke}
+          </Question>
         }
         confirmLabel={strings.confirm}
         destructive={pending?.kind === "assign"}
