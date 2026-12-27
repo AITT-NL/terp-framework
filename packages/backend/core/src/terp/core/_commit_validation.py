@@ -69,6 +69,10 @@ class CommitValidation(WriteJournal):
             listener = partial(_begin_before_sqlite_savepoint)
             event.listen(connection, "savepoint", listener)
             self._journal(session, tx).sqlite_listeners.callback(event.remove, connection, "savepoint", listener)
+        if tx.parent is None and connection.dialect.name == "postgresql":
+            self._journal(session, tx).late_constraints.append(
+                partial(connection.exec_driver_sql, "SET CONSTRAINTS ALL IMMEDIATE")
+            )
 
     def refuse_unit(self, session: Session, refusal: Exception) -> None:
         """Hold a nested write's *refusal* against the transaction it staged its work in.
@@ -121,26 +125,21 @@ class CommitValidation(WriteJournal):
         if journal.refusal:
             raise UnvalidatedWriteError(journal.refusal)
         validate = journal.validating or self._refuse()
-        session.flush()  # arch-allow-mutations-emit-audit: materialize pending changes in their owning transaction
+        for _ in range(100):  # As often as SQLAlchemy lets a flush listener stage more rows.
+            session.flush()  # arch-allow-mutations-emit-audit: materialize pending changes in their owning transaction
+            if not journal.effects or not (session.new or session.dirty or session.deleted):
+                break
         journal.committing = True
         self._authorize(session, journal)
         if validate:
             self._check(journal)
             journal.validating = True
         if journal.effects:
-            self._settle(session)
+            # What the database would refuse at the commit, it refuses here: no effect has run yet.
+            for check_now in journal.late_constraints:
+                check_now()
             for effect in journal.effects:
                 effect()
-
-    @staticmethod
-    def _settle(session: Session) -> None:
-        """Have the database refuse now what it would refuse later, while no effect has run yet."""
-        for _ in range(100):  # As often as SQLAlchemy lets a flush listener stage more rows.
-            if not (session.new or session.dirty or session.deleted):
-                break
-            session.flush()
-        if session.get_bind().dialect.name == "postgresql":
-            session.connection().exec_driver_sql("SET CONSTRAINTS ALL IMMEDIATE")
 
     @staticmethod
     def _authorize(session: Session, journal: _TransactionWrites) -> None:

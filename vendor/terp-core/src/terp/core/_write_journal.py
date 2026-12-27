@@ -102,6 +102,8 @@ class _TransactionWrites:
     rollback: ExitStack = field(default_factory=ExitStack)
     #: What happens outside the database, as the last step before the commit.
     effects: list[Callable[[], None]] = field(default_factory=list)
+    #: Makes the database check the constraints that wait for the commit.
+    late_constraints: list[Callable[[], object]] = field(default_factory=list)
     sqlite_listeners: ExitStack = field(default_factory=ExitStack)
 
     def row_changes(self, state: InstanceState) -> list[_Change]:
