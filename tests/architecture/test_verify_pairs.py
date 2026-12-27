@@ -200,3 +200,38 @@ def test_vitest_clock_is_not_a_catch():
     for what in ("Test", "Hook"):
         assert _unfinished("Killed", f"{what} timed out in 5000ms.\nIf this is a long-running test...")
     assert not _unfinished("Killed", "expected 9 got 10")
+
+
+def test_each_group_retires_its_workers_before_the_next_group(worker):
+    """A pair must not inherit idle static workers or pass its CPU masks to later checks."""
+    here = threading.current_thread()
+    before = ("env-seams", "rule-bounds")
+    suites = ("backend-tests", "frontend-tests")
+    after = ("workbench", "locks")
+    retired = []
+    barrier = threading.Barrier(2)
+
+    def body(check):
+        if check.id in suites:
+            assert len(retired) >= 1 and not retired[0].is_alive()
+            assert hasattr(worker, "mask")
+        elif check.id in after:
+            assert len(retired) >= 3 and not any(thread.is_alive() for thread in retired[:3])
+            assert not hasattr(worker, "mask")
+        if threading.current_thread() is not here:
+            retired.append(threading.current_thread())
+        barrier.wait(5)
+        return {"name": check.id}, check.id
+
+    names = before + suites + after
+    assert [row["name"] for row in schedule(names, body)] == list(names)
+    assert len(retired) == 4 and not any(thread.is_alive() for thread in retired)
+
+
+def test_an_unexpected_barrier_error_does_not_retry_the_pair(worker, monkeypatch):
+    def broken_wait(self, timeout):
+        raise RuntimeError("unexpected setup error")
+
+    monkeypatch.setattr(pairs.Barrier, "wait", broken_wait)
+    with pytest.raises(RuntimeError, match="unexpected setup error"):
+        schedule(NAMES, lambda check: pytest.fail("a suite started"))

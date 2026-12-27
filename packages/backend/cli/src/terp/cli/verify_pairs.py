@@ -9,9 +9,9 @@ from __future__ import annotations
 import os
 import pathlib
 import sys
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from concurrent import futures
-from threading import Barrier, BrokenBarrierError, Event
+from threading import Barrier, Event
 from typing import Any
 
 from terp.cli import cpus
@@ -61,8 +61,9 @@ def _budget() -> list[int]:
         return []
 
 
-def _together(pair: list[Any], follow: Callable[[list[Any]], None], stopping: Event,
-              end: Callable[[], None]) -> bool:
+def run_pair(pool: futures.Executor, pair: list[Any], follow: Callable[[list[Any]], None],
+             stopping: Event, end: Callable[[], None]) -> bool:
+    """Run on the scheduler's two disposable helpers, or decline before either check starts."""
     budget = _budget()
     if len(budget) != 4:
         return False
@@ -77,48 +78,47 @@ def _together(pair: list[Any], follow: Callable[[list[Any]], None], stopping: Ev
             if os.sched_getaffinity(0) != mask or os.process_cpu_count() != 2:
                 ready.abort()
                 return False
-            ready.wait(timeout=5)
-        except (BrokenBarrierError, OSError):
+        except OSError:
             ready.abort()
+            return False
+        try:
+            ready.wait(timeout=5)
+        except RuntimeError:  # BrokenBarrierError on a timeout or a sibling's refusal
+            if not ready.broken:
+                raise
             return False
         follow([pair[index]])
         return True
 
     jobs: list[futures.Future[bool]] = []
-    with futures.ThreadPoolExecutor(2) as pool:
+    try:
         try:
-            try:
-                for index in range(2):
-                    jobs.append(pool.submit(side, index))
-            except RuntimeError:  # no second thread available, neither side can pass the barrier
-                ready.abort()
-                return False
-            done, _ = futures.wait(jobs, return_when=futures.FIRST_EXCEPTION)
-            outcomes = [job.result() for job in done]
-            return all(outcomes)
-        except BaseException:
-            stopping.set()
+            for index in range(2):
+                jobs.append(pool.submit(side, index))
+        except RuntimeError:  # no second thread available, neither side can pass the barrier
             ready.abort()
-            while futures.wait(jobs, 0.1).not_done:
-                end()
-            raise
+            return False
+        done, _ = futures.wait(jobs, return_when=futures.FIRST_EXCEPTION)
+        outcomes = [job.result() for job in done]
+        return all(outcomes)
+    except BaseException:
+        stopping.set()
+        ready.abort()
+        while futures.wait(jobs, 0.1).not_done:
+            end()
+        raise
 
 
-def run_suites(checks: Sequence[Any], enabled: Sequence[str], follow: Callable[[list[Any]], None],
-               stopping: Event, end: Callable[[], None]) -> None:
-    """Recognize only the selected built-in sequences. Everything else is a barrier."""
+def suite_groups(checks: Sequence[Any], enabled: Sequence[str]) -> Iterator[list[Any]]:
+    """Only selected built-in sequences may share a group. Everything else runs alone."""
     names = tuple(check.id for check in checks)
     start = 0
-    while start < len(checks) and not stopping.is_set():
+    while start < len(checks):
         size = 1
         if "tests" in enabled and names[start:start + 3] == (_TESTS[0], "decision-examples", _TESTS[1]):
             size = 3
         elif (("tests" in enabled and names[start:start + 2] == _TESTS)
               or ("mutations" in enabled and names[start:start + 2] == _MUTATIONS)):
             size = 2
-        group = list(checks[start:start + size])
-        if size > 1 and _together([group[0], group[-1]], follow, stopping, end):
-            follow(group[1:-1])  # Decision examples still run alone, after backend tests.
-        else:
-            follow(group)
+        yield list(checks[start:start + size])
         start += size

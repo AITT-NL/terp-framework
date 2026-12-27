@@ -54,12 +54,13 @@ import tomllib
 from dataclasses import dataclass
 
 from terp.cli.verify_checks import APPSEC_BASELINE, AUTHZ_SURFACE, BACKEND_CALLS, BACKEND_READS, DECISION_EXAMPLES, DEPENDENCY_HYGIENE, DIFF_MUTATIONS, FRONTEND_SUITES, FRONTEND_TESTS, NAMED_RUNNERS, QUICK_RULE_CHECKS, RELEASE_RULE_CHECKS, RULE_CHECKS, VerifyCheck, run_named_check
-from terp.cli.authz_surface import pinned_problem, verdict as _authz_verdict
+from terp.cli.authz_surface import verdict as _authz_verdict
 from terp.cli.dependency_audit import NPM_SCOPE
 from terp.cli.dependency_scan import dependency_checks
 from terp.cli.npm_tree import argv_workspace as _npm_workspace
 from terp.cli.npm_tree import node_modules_problem as _node_modules_problem
 from terp.cli.rule_inspection import one_inspection
+from terp.cli.verify_options import APP_CHECK_TABLE, declaration_error, project_manifest, verify_options
 from terp.cli.verify_order import run_in_lines, say
 
 #: How much of a failing check's combined output the envelope keeps (fail-closed
@@ -98,10 +99,6 @@ CHECK_CATEGORIES: frozenset[str] = frozenset(
         "conformance",
     }
 )
-
-#: Where an app declares its own checks. A list of tables, so the shape reads the
-#: same as ``[[tool.importlinter.contracts]]`` an app already writes next to it.
-APP_CHECK_TABLE = "[[tool.terp.verify.checks]]"
 
 #: The keys an app-declared check may carry. Unknown keys are REFUSED rather than
 #: ignored: a typo'd ``profil`` that silently drops the check would be a new
@@ -718,10 +715,6 @@ def profile_ids() -> tuple[str, ...]:
     return tuple(PROFILES)
 
 
-def _declaration_error(message: str) -> SystemExit:
-    return SystemExit(f"{APP_CHECK_TABLE} in pyproject.toml: {message}")
-
-
 def _app_check_from(entry: object, index: int, known: frozenset[str]) -> VerifyCheck:
     """One declared table validated into a :class:`VerifyCheck`, or a refusal.
 
@@ -732,21 +725,21 @@ def _app_check_from(entry: object, index: int, known: frozenset[str]) -> VerifyC
     """
     where = f"check #{index + 1}"
     if not isinstance(entry, dict):
-        raise _declaration_error(f"{where} is not a table")
+        raise declaration_error(f"{where} is not a table")
     unknown = sorted(set(entry) - _APP_CHECK_KEYS)
     if unknown:
-        raise _declaration_error(
+        raise declaration_error(
             f"{where} has unknown key(s) {', '.join(unknown)} "
             f"(allowed: {', '.join(sorted(_APP_CHECK_KEYS))})"
         )
     check_id = entry.get("id")
     if not isinstance(check_id, str) or not _APP_CHECK_ID.match(check_id):
-        raise _declaration_error(
+        raise declaration_error(
             f"{where} needs an `id` of lowercase words joined by hyphens, "
             f"got {check_id!r}"
         )
     if check_id in known:
-        raise _declaration_error(
+        raise declaration_error(
             f"{check_id!r} is already a Terp check. An app check may not take a "
             "platform check's id: `--only` could not tell them apart, and the "
             "assurance claim composes its lanes by id, so the shadowing check "
@@ -754,19 +747,19 @@ def _app_check_from(entry: object, index: int, known: frozenset[str]) -> VerifyC
         )
     command = entry.get("command")
     if not isinstance(command, str):
-        raise _declaration_error(f"{check_id!r} needs a non-empty `command` string")
+        raise declaration_error(f"{check_id!r} needs a non-empty `command` string")
     try:
         argv = shlex.split(command)
     except ValueError as exc:
         # `shlex.split` raises on an unbalanced quote. Uncaught, that is a
         # traceback out of `terp verify` about a file the user can fix in a second
         # — so it becomes a declaration error like every other defect here.
-        raise _declaration_error(
+        raise declaration_error(
             f"{check_id!r} has a `command` that cannot be read as a command "
             f"line ({exc})"
         ) from exc
     if not argv:
-        raise _declaration_error(f"{check_id!r} needs a non-empty `command` string")
+        raise declaration_error(f"{check_id!r} needs a non-empty `command` string")
     # Manifest commands run as a fixed argv with shell=False, so a separator is
     # not composition here — it is an argument. `a && b` would run `a` with `&&`
     # and `b` as its arguments and report THAT verdict: a green for a check nobody
@@ -774,7 +767,7 @@ def _app_check_from(entry: object, index: int, known: frozenset[str]) -> VerifyC
     # only the two unambiguous separators are refused.
     separators = _shell_separators_in(command)
     if separators:
-        raise _declaration_error(
+        raise declaration_error(
             f"{check_id!r} has {', '.join(separators)} in its command, but a check "
             "runs as a fixed argv with no shell, so that would be passed as an "
             "argument rather than composing two commands — and the check would "
@@ -785,28 +778,28 @@ def _app_check_from(entry: object, index: int, known: frozenset[str]) -> VerifyC
         )
     profile = entry.get("profile")
     if profile not in PROFILES:
-        raise _declaration_error(
+        raise declaration_error(
             f"{check_id!r} needs a `profile` naming the cheapest profile it joins, "
             f"one of {', '.join(profile_ids())}; got {profile!r}"
         )
     category = entry.get("category", "architecture")
     if category not in CHECK_CATEGORIES:
-        raise _declaration_error(
+        raise declaration_error(
             f"{check_id!r} has `category` {category!r}, which no driving tool can "
             f"file; use one of {', '.join(sorted(CHECK_CATEGORIES))}"
         )
     scope = entry.get("scope", ())
     if not isinstance(scope, list) or not all(isinstance(item, str) for item in scope):
-        raise _declaration_error(f"{check_id!r} needs `scope` to be a list of globs")
+        raise declaration_error(f"{check_id!r} needs `scope` to be a list of globs")
     if not scope:
-        raise _declaration_error(
+        raise declaration_error(
             f"{check_id!r} needs a non-empty `scope`: it is the input claim a "
             "change-aware runner uses to prove a rerun unnecessary, and a check "
             "with no declared inputs can never be skipped safely"
         )
     requires = entry.get("requires", "")
     if not isinstance(requires, str):
-        raise _declaration_error(f"{check_id!r} needs `requires` to be a string")
+        raise declaration_error(f"{check_id!r} needs `requires` to be a string")
     return VerifyCheck(
         id=check_id,
         category=category,
@@ -831,54 +824,22 @@ def app_declared_checks(root: pathlib.Path) -> tuple[tuple[VerifyCheck, str], ..
     ``package-boundaries``: the same conditional-on-declaration adoption, now
     without the platform having to have anticipated the tool.
     """
-    return declared_checks_from_manifest(_project_manifest(root))
-
-
-def _project_manifest(root: pathlib.Path) -> dict:
-    manifest = root / "pyproject.toml"
-    if not manifest.is_file():
-        return {}
-    try:
-        declared = tomllib.loads(manifest.read_text(encoding="utf-8"))
-    except (OSError, tomllib.TOMLDecodeError) as exc:
-        raise _declaration_error(
-            f"pyproject.toml is unreadable ({exc}), so whether this app declares "
-            "checks of its own cannot be established"
-        ) from exc
-    return declared
-
-
-def _verify_options(declared: dict) -> dict:
-    table = ((declared.get("tool") or {}).get("terp") or {}).get("verify", {})
-    if not isinstance(table, dict):
-        raise _declaration_error("[tool.terp.verify] is not a table")
-    unknown = sorted(set(table) - {"checks", "pinned", "paired_checks"})
-    if unknown:
-        raise _declaration_error(
-            f"[tool.terp.verify] has unknown key(s) {', '.join(unknown)}; its keys are "
-            "`checks`, `pinned` and `paired_checks`"
-        )
-    pairs = table.get("paired_checks", [])
-    if not isinstance(pairs, list) or any(pair not in ("tests", "mutations") for pair in pairs):
-        raise _declaration_error("`paired_checks` must be a list containing only 'tests' or 'mutations'")
-    if problem := pinned_problem(table.get("pinned")):
-        raise _declaration_error(problem)
-    return table
+    return declared_checks_from_manifest(project_manifest(root))
 
 
 def declared_checks_from_manifest(declared: dict) -> tuple[tuple[VerifyCheck, str], ...]:
     """Read check declarations from an already parsed project manifest, including a signed tree."""
-    table = _verify_options(declared)
+    table = verify_options(declared)
     entries = table.get("checks", [])
     if not isinstance(entries, list):
-        raise _declaration_error("`checks` must be a list of tables")
+        raise declaration_error("`checks` must be a list of tables")
     known = frozenset(check.id for checks in PROFILES.values() for check in checks)
     resolved: list[tuple[VerifyCheck, str]] = []
     seen: set[str] = set()
     for index, entry in enumerate(entries):
         check = _app_check_from(entry, index, known)
         if check.id in seen:
-            raise _declaration_error(f"{check.id!r} is declared twice")
+            raise declaration_error(f"{check.id!r} is declared twice")
         seen.add(check.id)
         resolved.append((check, str(entry["profile"])))
     return tuple(resolved)
@@ -2180,7 +2141,7 @@ def run_verify_command(
             **extra,
         }, said
 
-    paired = [] if profile == "quick" else _verify_options(_project_manifest(project_root)).get("paired_checks", [])
+    paired = [] if profile == "quick" else verify_options(project_manifest(project_root)).get("paired_checks", [])
     with one_inspection(project_root, checks):
         results = run_in_lines(checks, run_one, paired=paired)
     all_ok = all(result["ok"] for result in results)
