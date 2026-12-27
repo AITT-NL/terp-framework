@@ -22,6 +22,8 @@ import pytest
 from fastapi import APIRouter, FastAPI
 from fastapi.testclient import TestClient
 from starlette.applications import Starlette
+from starlette.middleware import Middleware
+from starlette.middleware.cors import CORSMiddleware
 from starlette.requests import Request
 from starlette.responses import PlainTextResponse, Response
 from starlette.routing import Route
@@ -999,6 +1001,32 @@ def test_create_app_refuses_unset_cors_in_production(monkeypatch: pytest.MonkeyP
     plane = ControlPlane(security=SecurityConfig.default())
     with pytest.raises(BootError, match="CORS is unset"):
         create_app([ModuleSpec(name="ok", policy=Policy.default())], control_plane=plane)
+
+
+class _AppCorsMiddleware(CORSMiddleware):
+    """An app's own variant of the CORS layer."""
+
+
+@pytest.mark.parametrize("environment", ["local", "production"])
+@pytest.mark.parametrize("layer", [CORSMiddleware, _AppCorsMiddleware])
+def test_create_app_refuses_a_cors_layer_beside_the_declared_policy(
+    monkeypatch: pytest.MonkeyPatch, layer: type[CORSMiddleware], environment: str
+) -> None:
+    """The control plane refuses a ``*`` origin in production and never read this layer, so an
+    app that declared no cross-origin access started and let every website in."""
+    monkeypatch.setattr(settings, "ENVIRONMENT", environment)
+    plane = ControlPlane(
+        security=SecurityConfig(cors=CorsPolicy.disabled(reason="api only")),
+        audit=AuditPolicy.disabled(reason="not required here"),
+    )
+    with pytest.raises(BootError, match="was given a CORS layer") as refused:
+        create_app(
+            [ModuleSpec(name="ok", policy=Policy.default())],
+            control_plane=plane,
+            middleware=[Middleware(layer, allow_origins=["*"], allow_credentials=True)],
+        )
+    assert "SecurityConfig(cors=CorsPolicy.from_environment())" in str(refused.value)
+    assert "BACKEND_CORS_ORIGINS" in str(refused.value)
 
 
 # --------------------------------------------------------------------------- #

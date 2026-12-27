@@ -99,7 +99,7 @@ from terp.core._unlisted_tables import unlisted_tables_refusal
 from terp.core.authz_surface import startup_refusal
 from terp.core.rules_surface import startup_rules_refusal
 from terp.core.boot_checks import boot_check_refusal
-from terp.core.composition_freeze import freeze_app_route_registration
+from terp.core.composition_freeze import cors_layer_refusal, freeze_app_route_registration
 from terp.core._root_signpost import mount_root_signpost
 from terp.core.routing import (
     declared_route_policy,
@@ -1508,9 +1508,8 @@ def create_app(
     so a request still passes request-id, security headers, CORS, rate-limit, and
     the body-size limit first; this is how a capability's middleware is wired
     without a module ever calling ``add_middleware`` (the ``no_adhoc_middleware``
-    rule keeps the composition root the only path). The seam is enforced at
-    runtime too: on the composed app, ``add_middleware(...)`` and the
-    ``@app.middleware(...)`` decorator raise :class:`BootError` (fail closed).
+    rule keeps the composition root the only path). On the composed app both ways to
+    add one raise :class:`BootError`, and so does a CORS layer here: see ``SecurityConfig``.
 
     *migration_check* is the fail-closed migration boot guard seam: a callable given
     the process engine that raises if the database schema is behind the code (e.g.
@@ -1635,7 +1634,7 @@ def create_app(
     configure_logging(capture_process=get_settings().ENVIRONMENT != "local")
     if capability_names is not None and not discover_capabilities:
         raise BootError("capability_names requires discover_capabilities=True")
-    collected = list(specs)
+    collected, middleware = list(specs), list(middleware or ())
     if discover_capabilities:
         try:
             collected.extend(iter_capability_specs(capability_names))
@@ -1692,6 +1691,7 @@ def create_app(
         check(_validate_shared_idempotency_store, idempotency_store, require_shared_idempotency_store)
         check(_validate_durable_leases, lease_store, require_durable_leases)
         check(_validate_durable_schedules, schedule_ledger, require_durable_schedules)
+        refusals.add(cors_layer_refusal(middleware))
 
         refusals.add(unstated_environment(settings := get_settings()))
         if settings.is_production:
@@ -1765,7 +1765,7 @@ def create_app(
     hide_docs = settings.is_production and not resolved_plane.security.expose_api_docs
     app = _TerpApp(
         title=title,
-        middleware=list(middleware) if middleware else None,
+        middleware=middleware,
         docs_url=None if hide_docs else "/docs",
         redoc_url=None if hide_docs else "/redoc",
         openapi_url=None if hide_docs else "/openapi.json",

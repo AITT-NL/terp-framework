@@ -5,7 +5,8 @@ guard in front of every route at mount time and runs its startup checks over eve
 read. Whatever is registered on the composed app afterwards would be served or run outside
 both. So the freeze refuses every registration surface the app and the routers it mounted
 keep, fail closed: a route, a lifecycle hook, middleware, an exception handler, and outside
-``local`` a dependency override.
+``local`` a dependency override. Beside it stands the one refusal of what ``create_app`` is
+handed: a CORS layer in *middleware*, which the control plane's checks would never read.
 """
 
 from __future__ import annotations
@@ -13,12 +14,16 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator, Sequence
 from typing import TYPE_CHECKING
 
+from starlette.middleware.cors import CORSMiddleware
+
 from terp.core.config import get_settings
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
+    from starlette.middleware import Middleware
 
 __all__ = [
+    "cors_layer_refusal",
     "freeze_app_middleware_registration",
     "freeze_app_route_registration",
     "freeze_dependency_overrides",
@@ -31,6 +36,28 @@ def _boot_error(message: str) -> Exception:
     from terp.core.app import BootError
 
     return BootError(message)
+
+
+def cors_layer_refusal(layers: Sequence[Middleware]) -> str | None:
+    """Why the *layers* handed to ``create_app`` cannot be taken: one of them is a CORS layer.
+
+    Which websites may call the API is declared on the control plane, where a production boot
+    refuses ``*``. Nothing reads the options of a layer beside it, so an app that declared no
+    cross-origin access could let every website in (ADR 0021). Starlette's ``CORSMiddleware``,
+    which is FastAPI's too, and its subclasses are refused in every environment. A layer of the
+    app's own that writes the CORS headers itself, a function that builds one, or a layer put
+    around the app that ``create_app`` returned, is not seen.
+    """
+    for cls, _args, _options in layers:
+        if isinstance(cls, type) and issubclass(cls, CORSMiddleware):
+            return (
+                f"create_app(middleware=[...]) was given a CORS layer ({cls.__name__}), which the "
+                "checks on the control plane never read. Declare which websites may call this API "
+                "there, and only there: SecurityConfig(cors=CorsPolicy.from_environment()) allows "
+                "the origins that BACKEND_CORS_ORIGINS names, CorsPolicy.allow([...]) those named "
+                "in source — see: terp guide security"
+            )
+    return None
 
 
 _APP_ROUTE_MUTATORS = frozenset(
@@ -97,7 +124,8 @@ def _refuse_middleware_registration(name: str) -> Callable[..., None]:
         raise _boot_error(
             f"middleware registration via {name}(...) after create_app() composition is "
             "refused; pass middleware=[Middleware(...)] to create_app() — the one "
-            "sanctioned composition seam (the no_adhoc_middleware rule)"
+            "sanctioned composition seam (the no_adhoc_middleware rule). CORS is no layer to "
+            "pass: declare SecurityConfig(cors=CorsPolicy...) on the control plane"
         )
 
     return refused
@@ -179,7 +207,8 @@ class _Frozen(list):  # type: ignore[type-arg]
 _FROZEN_REMEDY = (
     "it would run outside the policy guard and the checks create_app() made of what it read. "
     "Declare routes on a module APIRouter, lifecycle work through the sanctioned seams and "
-    "middleware with create_app(middleware=[...]), before create_app() runs"
+    "middleware with create_app(middleware=[...]), before create_app() runs, and CORS with "
+    "SecurityConfig(cors=CorsPolicy...) on the control plane"
 )
 
 
