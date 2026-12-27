@@ -15,7 +15,7 @@ would invalidate a live lease and strand the work it protects.
 
 ``epoch`` is the fence and only :meth:`~terp.capabilities.leases.store.DatabaseLeaseStore.
 acquire` moves it: every **grant** increments it, a renewal does not. That is the whole
-reason a paused worker cannot come back and clobber its successor — its epoch is one
+reason a paused worker cannot take the lease back from its successor — its epoch is one
 behind, and every fenced statement carries ``AND epoch = :epoch``.
 
 ``touched_at`` records the last write of any kind, which is what makes the table

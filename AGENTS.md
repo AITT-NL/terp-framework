@@ -105,8 +105,11 @@ a guard to make a change pass:
    rule refuses it). Take a lease on `LeaseResource.for_row(row)` — or on a
    `(kind, key)` mutex for something that is not a row — and register a reaper for
    its kind, so an expiry actually puts the abandoned row back instead of needing a
-   hand-written `UPDATE`. The hand-rolled version has no epoch **fence**, so a worker
-   paused past its expiry finishes over the successor that took its work. Wire
+   hand-written `UPDATE`. The hand-rolled version has no epoch **fence** to check a
+   paused worker against. That fence protects the lease, not your rows, and a heartbeat
+   does not protect the last save: call `renew_lease` in the `write_transaction` that
+   saves, and raise `LeaseLostError` when it returns `None`. A job whose handler takes the
+   lease itself and saves on `ctx.session` is safe without that. Wire
    `create_app(lease_store=DatabaseLeaseStore())`: this seam has **no** in-process
    default on purpose. Detail: `terp guide leases`.
 

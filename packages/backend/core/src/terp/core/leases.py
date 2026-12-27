@@ -14,10 +14,11 @@ each of those words:
 
 * **Expiry** turns a crash into a timeout. A holder that stops heartbeating loses the
   resource at ``expires_at`` without anyone having to decide that it died.
-* **The epoch is a fence.** A holder proves ownership with ``(holder, epoch)``, so a
-  process that was paused past its expiry — and whose resource was granted to a
-  successor — cannot renew, release or report: its epoch is stale and every write is
-  refused. Without a fence, expiry alone lets a zombie clobber its successor.
+* **The epoch is a fence around the lease.** A holder proves ownership with ``(holder,
+  epoch)``, so a process that was paused past its expiry — and whose resource was granted
+  to a successor — cannot renew, release or report. The fence does not reach your tables:
+  a late save is safe only when its transaction also renews the lease, or took it, as
+  a job handler that takes the lease itself does. Example: ``terp guide leases``.
 * **The reaper closes the loop.** Expiry frees the *resource*; it does not walk the
   *domain row* back. A domain registers a :data:`LeaseReaper` per resource kind
   (:func:`register_lease_reaper`) — the one piece only the domain can write — and the
@@ -112,10 +113,9 @@ class LeaseHeldError(ConflictError):
 
 
 class LeaseLostError(ConflictError):
-    """409 — the caller's lease expired (or was re-granted); it may no longer write.
+    """409 — the caller's lease expired (or was re-granted); it must stop.
 
-    The fail-closed half of the fence: a holder that has been superseded is told to stop
-    rather than allowed to finish over the top of its successor.
+    A holder learns this when it renews or sends a heartbeat, never when it saves.
     """
 
     code = "lease_lost"
@@ -684,8 +684,8 @@ class LeaseGuard:
 
     * :meth:`heartbeat` is cheap to call per record — it writes only once the lease is
       past its half-life — and **raises** :class:`LeaseLostError` when the lease is gone,
-      rather than returning a boolean a caller can forget to check. Losing a lease means a
-      successor may already be doing this work, so stopping is the only safe answer.
+      because a successor may already be doing this work. It does not protect a later save:
+      call :func:`renew_lease` in the transaction that saves (``terp guide leases``).
     * :meth:`release` is idempotent, so a ``finally`` block can call it unconditionally.
 
     Used as a context manager it cannot leak a lease::

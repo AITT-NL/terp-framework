@@ -368,8 +368,8 @@ def check_no_manual_lease_columns(
     re-deriving custody-with-a-timeout on its own table, and the version it writes is
     almost always missing the part that makes a lease safe. Expiry is the easy half: the
     hard half is a **fence**, so that a worker paused past its expiry — whose work a
-    successor has already picked up — cannot come back and finish over the top of it. A
-    hand-rolled pair of columns has no epoch to check, so nothing refuses that write.
+    successor has already picked up — is refused when it renews in the transaction that
+    saves. A hand-rolled pair of columns has no epoch to check, so nothing refuses it.
 
     Declare the resource instead and let the seam hold it (ADR 0095)::
 
@@ -408,8 +408,8 @@ def check_no_manual_lease_columns(
                         stmt.lineno,
                         f"table model {node.name!r} declares the hand-rolled lease column "
                         f"{name!r}; custody with a timeout is a framework primitive (ADR "
-                        "0095) — a hand-rolled lease has no epoch fence, so a worker paused "
-                        "past its expiry can still write over the successor that took its "
+                        "0095) — a hand-rolled lease has no epoch fence, so there is nothing "
+                        "to check a paused worker's save against once a successor took its "
                         "work, and nothing reaps the row it left behind. Take a lease on "
                         "LeaseResource.for_row(row) through hold_lease(...) and register a "
                         "reaper for its kind instead",
