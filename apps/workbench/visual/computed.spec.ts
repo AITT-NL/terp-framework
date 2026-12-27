@@ -499,7 +499,7 @@ for (const { width, text } of [{ width: 390, text: "100%" }, { width: 320, text:
     // A long name without a space, much to read, and two long buttons, as another language has them.
     const seen = await dialog.evaluate((element, size) => {
       document.documentElement.style.fontSize = size;
-      element.querySelector('[data-terp="dialog-title"]')!.textContent = `Delete ${"quarterly-report-".repeat(6)}?`;
+      element.querySelector('[data-terp="dialog-title"]')!.textContent = `Delete ${"QuarterlyReport".repeat(6)}?`;
       element.querySelector('[data-terp="dialog-description"]')!.textContent = "It is removed for everybody. ".repeat(40);
       const [cancel, confirm] = element.querySelectorAll("button");
       cancel.textContent = "Stay on this page and go on";

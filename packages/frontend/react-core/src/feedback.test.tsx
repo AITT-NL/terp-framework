@@ -240,4 +240,21 @@ describe("ConfirmDialog", () => {
     refuse({}, () => screen.getByLabelText("Reason").focus());
     expect(screen.getByLabelText("Reason")).toHaveFocus();
   });
+
+  it("does not call the focus back to an old question when its page goes away", () => {
+    const page = (open?: boolean) => (
+      <>
+        <Button>Ask</Button>
+        {open !== undefined && <ConfirmDialog open={open} onOpenChange={() => {}} onConfirm={() => {}} title="Delete?" />}
+      </>
+    );
+    const { rerender } = render(page(false));
+    const button = screen.getByRole("button", { name: "Ask" });
+    button.focus();
+    rerender(page(true));
+    rerender(page(false));
+    button.blur();
+    rerender(page());
+    expect(button).not.toHaveFocus();
+  });
 });

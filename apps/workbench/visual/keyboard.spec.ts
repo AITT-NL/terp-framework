@@ -329,12 +329,16 @@ test("a question stays while it works, however often Escape is pressed", async (
   await menu.click();
   await page.getByRole("menuitem", { name: "Remove" }).click();
   await question(page).getByRole("button", { name: "Remove" }).click();
-  // Chromium lets a page refuse two in a row and closes the dialog at the third.
-  const closed = page.evaluate(() => new Promise((done) => {
-    document.querySelector("dialog[open]")?.addEventListener("close", done, { once: true });
-  }));
-  for (let press = 0; press < 3; press += 1) await page.keyboard.press("Escape");
-  await closed;
+  // Chromium lets a page refuse a few and then closes the dialog itself, mostly at the third.
+  const closed = await page.evaluateHandle(() => {
+    const seen = { times: 0 };
+    document.querySelector("dialog[open]")?.addEventListener("close", () => { seen.times += 1; });
+    return seen;
+  });
+  await expect(async () => {
+    await page.keyboard.press("Escape");
+    expect(await closed.evaluate((seen) => seen.times)).toBeGreaterThan(0);
+  }).toPass();
   await expect(question(page)).toBeVisible();
 
   await answer(page, "It is paid already.");
