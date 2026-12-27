@@ -40,7 +40,7 @@ const FIXED_USER = {
  * three ranks (ADR 0022 — the role model belongs to the application). Without an answer the
  * fetch fails, the role `Select` renders with no options and the submit button stays disabled,
  * so the specimen pictured an unusable form and the baseline gated nothing about the layout it
- * exists for: `admin-form` caps the width at 32rem, and only full-width content shows the cap.
+ * exists for: `FormPage` caps the width at 32rem, and only full-width content shows the cap.
  *
  * Three rungs with the packaged names, so the framework's own translations apply and the picture
  * is the same on every run — the determinism rule the fixed user above already follows.

@@ -2306,10 +2306,9 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
   min-width: 0;
 }
 /* The narrow frame: a form or a settings screen, capped header and all.
-   32rem is not a new number. It is exactly what admin-form declares on the two packaged create
-   screens and what ProfileView's card carries, and 4b already named that card as a page measure
-   wearing a card's clothes. So this is the mechanism those three were each hand-rolling, and
-   folding them into it is the follow-up rather than part of shipping it.
+   32rem is not a new number. It is what the packaged create screens declared by hand before they
+   moved onto this frame, and what ProfileView's card carries, which 4b already named as a page
+   measure wearing a card's clothes.
    max-width on the ARTICLE, not width on its children, which is the opposite of the shell's
    content measure one rule above. Two reasons. The header is meant to be capped here — a Save
    button a screen-width from its field is worse than one over it — so there is nothing to
@@ -3240,9 +3239,8 @@ html:has([data-terp="appshell-main"] > [data-fill="workspace"] > [data-edge-to-e
    call-site literals plus one unannotated object. Neither gate was wrong; both were
    narrower than they looked, and the same commit widens the measure.
 
-   The form box is ONE marker across two files, because UserCreate and GroupCreate
-   constrain their form to the same measure — the same surface twice, not two
-   surfaces that happen to agree today. */
+   The form box is what the page to work in another tenant caps its list with. The create
+   screens had it too, until they became a FormPage. */
 /* Where somebody works: a search field where there are many, and a row for each. The button fills
    its row, so the whole of it can be pressed, and a long name wraps inside it. */
 [data-terp="choose-tenant"],
@@ -5919,7 +5917,8 @@ form > [data-terp="page-actions"] {
    sheet whatever layer they sit in, so terp.base is enough to replace the UA
    dialog's border, padding, background and colour. */
 [data-terp="dialog"] {
-  width: 100%;
+  /* On a phone it keeps the page's own gutter beside it, as the toasts do. */
+  width: calc(100% - 2 * var(--space-4));
   max-width: 26rem;
   padding: 0;
   border: var(--border-width-thin) solid var(--color-border-default);
@@ -5931,7 +5930,12 @@ form > [data-terp="page-actions"] {
 [data-terp="dialog-body"] {
   display: grid;
   gap: var(--space-3);
-  padding: var(--space-6);
+  /* The second is the smaller one only for large text on a phone, which needs the room. */
+  padding: min(var(--space-6), 7.5vw);
+  /* A long name without a space would push the buttons out of the dialog. Not "anywhere": that
+     also breaks the word of a button or a table cell that an app puts in here. */
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: break-word;
 }
 [data-terp="dialog-title"] {
   margin: 0;
@@ -5948,6 +5952,7 @@ form > [data-terp="page-actions"] {
 }
 [data-terp="dialog-actions"] {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--space-2);
   margin-block-start: var(--space-2);

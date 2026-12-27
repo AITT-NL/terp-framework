@@ -15,12 +15,12 @@ import { useToast } from "../toast";
 import { Button } from "../ui/Button";
 import { Input } from "../ui/Input";
 import { useFormatDateTime } from "../format";
-import { useErrorMessage } from "../errorMessages";
 import { useStrings } from "../uiText";
 import { unwrap } from "../unwrap";
 
 import { adminCrumb, renderAdminCrumb } from "./crumbs";
 import { ModuleAccessPanel } from "./ModuleAccessPanel";
+import { Question, isOutdated, useProblem, useReason } from "./refusal";
 import { RecordHistory } from "./RecordHistory";
 import { adminRoleLabel, rungsToGive } from "./roles";
 import { useAccessLadder } from "./useAccessLadder";
@@ -34,9 +34,14 @@ type PendingLifecycle =
 /** Dedicated account detail and lifecycle page (`/admin/users/$userId`). */
 export function UserDetail() {
   const userId = useDeclaredParam("userId");
+  // Another user is another page, so an answer that comes late is not said about the wrong one.
+  return <Detail key={userId} userId={userId} />;
+}
+
+function Detail({ userId }: { userId: string }) {
   const client = useTerpClient();
   const strings = useStrings();
-  const messageForCode = useErrorMessage();
+  const reason = useReason();
   const formatDateTime = useFormatDateTime();
   const toast = useToast();
   const [pendingLifecycle, setPendingLifecycle] = useState<PendingLifecycle | null>(null);
@@ -44,19 +49,15 @@ export function UserDetail() {
   const [resetOpen, setResetOpen] = useState(false);
   const [resetPassword, setResetPassword] = useState("");
   const [resetting, setResetting] = useState(false);
+  const [problem, setProblem] = useProblem();
   const { rungs } = useAccessLadder(strings);
   const ownRank = useAuth().currentUser()?.role_rank ?? 0;
   const manages = useHasPermission("terp.users.manage");
   const readsAccess = useHasPermission("terp.access.read");
   const readsAudit = useHasPermission("terp.audit.read");
 
-  useEffect(() => {
-    setPendingLifecycle(null);
-    setResetOpen(false);
-    setResetPassword("");
-    setMutating(false);
-    setResetting(false);
-  }, [userId]);
+  // Each question starts without what was said of the one before it.
+  useEffect(() => setProblem(undefined), [pendingLifecycle, resetOpen]);
 
   const user = useRecord<UserRead>(
     {
@@ -73,13 +74,26 @@ export function UserDetail() {
   );
   const record = user.item;
 
-  function failed(error: unknown): void {
-    toast.warning(messageForCode(error) ?? (error instanceof Error ? error.message : strings.requestFailed));
+  function closeReset() {
+    setResetOpen(false);
+    setResetPassword("");
+  }
+
+  async function refused(error: unknown, field: string) {
+    if (!isOutdated(error)) {
+      setProblem(reason(error, field));
+      return;
+    }
+    toast.warning(reason(error));
+    setPendingLifecycle(null);
+    closeReset();
+    await user.reload();
   }
 
   async function onConfirmLifecycle() {
     if (record === null || pendingLifecycle === null) return;
     setMutating(true);
+    setProblem(undefined);
     try {
       if (pendingLifecycle.kind === "role") {
         unwrap(
@@ -98,7 +112,7 @@ export function UserDetail() {
       setPendingLifecycle(null);
       await user.reload();
     } catch (error) {
-      failed(error);
+      await refused(error, "role");
     } finally {
       setMutating(false);
     }
@@ -107,6 +121,7 @@ export function UserDetail() {
   async function onConfirmReset() {
     if (record === null || resetPassword.trim() === "") return;
     setResetting(true);
+    setProblem(undefined);
     try {
       unwrap(
         await client.POST("/api/v1/users/{user_id}/reset-password", {
@@ -115,11 +130,10 @@ export function UserDetail() {
         }),
       );
       toast.success(strings.saved);
-      setResetOpen(false);
-      setResetPassword("");
+      closeReset();
       await user.reload();
     } catch (error) {
-      failed(error);
+      await refused(error, "password");
     } finally {
       setResetting(false);
     }
@@ -212,7 +226,7 @@ export function UserDetail() {
           : pendingLifecycle?.active
             ? strings.reactivate
             : strings.deactivate}
-        description={lifecycleDescription}
+        description={<Question problem={problem}>{lifecycleDescription}</Question>}
         confirmLabel={pendingLifecycle?.kind === "role"
           ? strings.confirm
           : pendingLifecycle?.active
@@ -224,15 +238,12 @@ export function UserDetail() {
       <ConfirmDialog
         open={resetOpen}
         onOpenChange={(open) => {
-          if (!open) {
-            setResetOpen(false);
-            setResetPassword("");
-          }
+          if (!open) closeReset();
         }}
         onConfirm={() => void onConfirmReset()}
         title={`${strings.resetPassword}: ${record?.email ?? ""}`}
         description={
-          <Field label={strings.newPassword}>
+          <Field label={strings.newPassword} error={problem}>
             <Input
               type="password"
               autoComplete="new-password"

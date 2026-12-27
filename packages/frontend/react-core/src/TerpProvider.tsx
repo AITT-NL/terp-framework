@@ -79,6 +79,8 @@ interface TerpContextValue {
   auth: AuthSession;
   sso: SsoSession;
   tenant: TenantSession;
+  /** Whether what is on the screen is about to go by itself, so that nothing should hold it. */
+  screenEnds: () => boolean;
 }
 
 const TerpContext = createContext<TerpContextValue | null>(null);
@@ -529,8 +531,16 @@ export function TerpProvider({
   );
 
   const value = useMemo<TerpContextValue>(
-    () => ({ baseUrl, client, auth, sso, tenant }),
-    [baseUrl, client, auth, sso, tenant],
+    () => ({
+      baseUrl,
+      client,
+      auth,
+      sso,
+      tenant,
+      // The session is gone at once, and the user only when this renders again.
+      screenEnds: () => leavingRef.current || (user !== null && tokenRef.current === null),
+    }),
+    [baseUrl, client, auth, sso, tenant, user],
   );
 
   return <TerpContext.Provider value={value}>{children}</TerpContext.Provider>;
@@ -542,6 +552,17 @@ function useTerp(): TerpContextValue {
     throw new Error("useTerpClient / useAuth must be used within a <TerpProvider>");
   }
   return ctx;
+}
+
+const never = (): boolean => false;
+
+/**
+ * Whether what is on the screen is about to go by itself: the session has just ended, or the
+ * framework is loading the page again because the person works in another tenant now.
+ * Internal: a page with unsaved work must not hold them where they were.
+ */
+export function useScreenEnds(): () => boolean {
+  return useContext(TerpContext)?.screenEnds ?? never;
 }
 
 /**
