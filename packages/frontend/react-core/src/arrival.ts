@@ -72,15 +72,17 @@ function focusHeading(heading: HTMLElement): void {
 /**
  * For the page in *article*, named *title* (`""` while its name is not known): put its name in the
  * tab, and take the focus with its heading when a person comes to it. A page inside a page does neither.
+ * *unknown* is what the page is called when its name will not come.
  */
-export function usePageArrival(article: RefObject<HTMLElement | null>, title: string): void {
+export function usePageArrival(article: RefObject<HTMLElement | null>, title: string, unknown = ""): void {
   const memory = useTrailMemory();
   const isNested = useContext(HeadlineContext) !== null;
   const context = useContext(ArrivalContext);
   const arrival = isNested ? null : context;
   const place = arrival?.place;
   const path = memory?.pathname;
-  useTabTitle(title === "" && path !== undefined ? (memory?.recall(path) ?? "") : title, arrival?.app);
+  const known = title === "" && path !== undefined ? (memory?.recall(path) ?? "") : title;
+  useTabTitle(known === "" ? unknown : known, arrival?.app);
   const focused = useRef<HTMLElement | null>(null);
   const heading = () => article.current?.querySelector<HTMLElement>('[data-terp="page-title"]') ?? null;
 

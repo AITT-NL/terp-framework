@@ -299,7 +299,7 @@ describe("a record that could not be read", () => {
     press("button", "Try again");
     await heading("Order 9");
     expect(document.title).toBe("Order 9 · Desk");
-    press("link", "Orders");
+    fireEvent.click(screen.getAllByRole("link", { name: "Orders" })[0]!);
     await heading("Orders");
     isReadable = false;
     press("link", "Gone");

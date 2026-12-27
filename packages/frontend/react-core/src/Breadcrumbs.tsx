@@ -14,7 +14,8 @@ export interface BreadcrumbItem {
    * The crumb text (e.g. the module title, or the record's display name). `null` (or `""`)
    * while it is not known yet, such as a record still loading: the crumb then shows the last
    * label it had at its path (ADR 0173), or a placeholder where it never had one. Never a
-   * stand-in such as the parent's name, which is a wrong name for as long as it shows.
+   * stand-in such as the parent's name, which is a wrong name for as long as it shows. A `Page`
+   * with an `error` shows no placeholder: its name does not come any more.
    */
   label: UiText | null;
   /** Destination path for ancestor crumbs; the current page's crumb omits it. */
@@ -77,7 +78,16 @@ const anchorRenderLink: RenderBreadcrumbLink = (item) => <a href={item.to}>{item
  * list, and `aria-current="page"` on the final crumb. Router-agnostic — `renderLink` turns
  * an ancestor crumb into the active stack's link, exactly like `AppShell`'s `renderLink`.
  */
-export function Breadcrumbs({ items, renderLink, currentAs = "span" }: BreadcrumbsProps) {
+export function Breadcrumbs(props: BreadcrumbsProps) {
+  return <Trail {...props} />;
+}
+
+/**
+ * The trail for `Page`, which also knows that a name will not come. *unknown* is then what the
+ * current page is called where no name was ever seen. It is not remembered as its name, and an
+ * ancestor without a name is left out: nothing says "Loading" for what no longer loads.
+ */
+export function Trail({ items, renderLink, currentAs = "span", unknown }: BreadcrumbsProps & { unknown?: string }) {
   const navLink = useNavLink();
   const renderCrumbLink =
     renderLink ??
@@ -102,7 +112,9 @@ export function Breadcrumbs({ items, renderLink, currentAs = "span" }: Breadcrum
           const path = item.to ?? (isLast ? memory?.pathname : undefined);
           const given = item.label === null ? "" : resolve(item.label);
           if (given !== "" && path !== undefined) memory?.remember(path, given);
-          const label = given !== "" ? given : path === undefined ? "" : (memory?.recall(path) ?? "");
+          const known = given !== "" ? given : path === undefined ? "" : (memory?.recall(path) ?? "");
+          if (known === "" && unknown !== undefined && !isLast) return null;
+          const label = known === "" ? (unknown ?? "") : known;
           return (
             // Keyed by position, never by text: a label that arrives, or changes, is the same
             // crumb with new words, so React updates it in place rather than replacing it.

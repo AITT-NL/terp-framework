@@ -29,12 +29,14 @@ import type {
   UiText,
 } from "@terpjs/contract";
 
-import { ArrivalContext, useScreenAt, useTabTitle, type Arrival } from "./arrival";
+import { ArrivalContext, useScreenAt, type Arrival } from "./arrival";
 import { brandMark } from "./BrandMark";
 import { AppShell } from "./AppShell";
 import { rankIn } from "./capabilities";
 import { SwitchTenant } from "./ChooseTenant";
 import { ErrorState, describeError } from "./ErrorState";
+import { FailedWithoutShell, ReloadPage, useFailedTitle } from "./failedPage";
+import { NoAccess } from "./NoTenantsHere";
 import { Page } from "./Page";
 import { ProfileView } from "./ProfileView";
 import type {
@@ -64,7 +66,6 @@ import {
 } from "./routeSearch";
 import { useAuth } from "./TerpProvider";
 import { Code } from "./typography";
-import { Button } from "./ui/Button";
 import { UserMenu } from "./UserMenu";
 import { resolveUiText, useStrings, useUiText } from "./uiText";
 
@@ -365,7 +366,7 @@ export interface BuildAppRouterOptions {
    * roles, from `/me`, so an app that names its own needs no map here (ADR 0283).
    */
   roleRanks?: Record<string, number>;
-  /** Rendered when the current user may not access a route (default: a simple message). */
+  /** Rendered when the current user may not access a route (default: a page that says so, without what is there). */
   unauthorized?: ComponentType;
   /**
    * Opt into a slot-typed layout contract (ADR 0079), e.g. `"standard"`: every routed
@@ -417,15 +418,6 @@ function allows(
   return required !== undefined && roleRank >= required;
 }
 
-function DefaultUnauthorized() {
-  return <p>{useStrings().unauthorized}</p>;
-}
-
-/** The heading of a page that failed. It is the `errorTitle` of a message, without the full stop of a sentence. */
-function useFailedTitle(): string {
-  return useStrings().errorTitle.replace(/[.。]$/, "");
-}
-
 /**
  * The page for an address of nothing: one that no route has, a value of another kind (ADR 0277), or a
  * screen that throws `notFound()`.
@@ -458,7 +450,7 @@ function Failure({ error }: { error: unknown }) {
       <ErrorState
         title={strings.pageFailedTitle}
         description={strings.pageFailedDescription}
-        action={<Button onClick={() => window.location.reload()}>{strings.reloadPage}</Button>}
+        action={<ReloadPage />}
       />
       {import.meta.env.DEV && <Code block>{describeError(error) ?? String(error)}</Code>}
     </>
@@ -494,16 +486,7 @@ function useNameOfFailedApp(app: UiText): string {
 
 /** What is left when the shell itself fails, framed as the other pages without a shell are. */
 function ShellFailed({ error, app }: { error: unknown; app: UiText }) {
-  const title = useFailedTitle();
-  useTabTitle(title, useNameOfFailedApp(app));
-  return (
-    <main data-terp="login-view">
-      <div data-terp="login-card">
-        <h1 data-terp="login-title">{title}</h1>
-        <Failure error={error} />
-      </div>
-    </main>
-  );
+  return <FailedWithoutShell app={useNameOfFailedApp(app)}><Failure error={error} /></FailedWithoutShell>;
 }
 
 /** What the root route shows: the router's page for a failure when the app set its own, else {@link ShellFailed}. */
@@ -534,7 +517,7 @@ export function buildAppRouter(
       ),
     permissions: user?.permissions ?? [],
   });
-  const Unauthorized = options.unauthorized ?? DefaultUnauthorized;
+  const Unauthorized = options.unauthorized ?? NoAccess;
   // The declaration and the options collapse into one set before anything reads them, so
   // every consumer below sees a single answer per key and cannot pick a different precedence.
   const layout = resolveLayoutDeclaration(options.layout, {

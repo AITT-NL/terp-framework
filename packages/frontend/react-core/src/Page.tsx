@@ -2,9 +2,10 @@ import type { ReactNode } from "react";
 import { Fragment, useContext, useEffect, useMemo, useRef, useState } from "react";
 
 import { usePageArrival } from "./arrival";
-import { Breadcrumbs } from "./Breadcrumbs";
+import { Trail } from "./Breadcrumbs";
 import type { BreadcrumbItem, RenderBreadcrumbLink } from "./Breadcrumbs";
 import { ErrorState } from "./ErrorState";
+import { useFailedTitle } from "./failedPage";
 import {
   HeadlineContext,
   LayoutSlotContext,
@@ -26,7 +27,8 @@ export interface PageProps {
    * The page heading (rendered as the single `h1`). `null` while it is not known yet — a
    * detail page's record still loading: the heading then keeps the name it had at this path,
    * or a placeholder on a first visit (ADR 0173). Pass `record?.name ?? null`, never the
-   * parent's name as a stand-in, which is a wrong heading for as long as it shows.
+   * parent's name as a stand-in, which is a wrong heading for as long as it shows. With an
+   * `error` and no name at this path, the heading says that something went wrong.
    */
   title: UiText | null;
   /**
@@ -180,8 +182,11 @@ export function Page({
   const slotOwner = useContext(LayoutSlotContext);
   const articleRef = useRef<HTMLElement>(null);
   const [slotViolation, setSlotViolation] = useState<string | null>(null);
-  usePageArrival(articleRef, title === null ? "" : resolve(title));
-  const showsBody = (error === null || error === undefined) && !isLoading;
+  const hasFailed = error !== null && error !== undefined;
+  const failedTitle = useFailedTitle();
+  const unknown = hasFailed ? failedTitle : undefined;
+  usePageArrival(articleRef, title === null ? "" : resolve(title), unknown);
+  const showsBody = !hasFailed && !isLoading;
   useEffect(() => {
     if (contract === null || !showsBody) {
       return;
@@ -257,7 +262,7 @@ export function Page({
   const metaAttribute =
     badgeList.length > 0 ? "badges" : hasDescription ? "description" : undefined;
   const body =
-    error !== null && error !== undefined ? (
+    hasFailed ? (
       (errorState ?? <ErrorState error={error} />)
     ) : isLoading ? (
       (loadingState ?? <LoadingState />)
@@ -298,7 +303,7 @@ export function Page({
           data-record-context={(slotOwner === "DetailPage" && hasDescription) || undefined}
         >
           <div data-terp="page-heading">
-            <Breadcrumbs items={trail} renderLink={renderLink} currentAs="h1" />
+            <Trail items={trail} renderLink={renderLink} currentAs="h1" unknown={unknown} />
             {/* Group the badge and description so both stay with the heading when
                 actions move below it. An empty group would still take a line. */}
             {hasMeta && (
