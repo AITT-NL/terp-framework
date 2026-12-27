@@ -86,6 +86,19 @@ def test_tag_version_check_is_push_only() -> None:
     assert _step(verify, "Tag matches the lockstep version")["if"] == _PUSH_ONLY
 
 
+def test_a_release_note_left_in_its_file_stops_the_release_before_it_publishes() -> None:
+    """ADR 0286: between releases a note waits in ``changelog.d``, so only a tag is refused over
+    one. The manual dispatch backfills one package from ``main``, where notes may wait. The
+    refusal comes before the gate and every publish job, while the version can be tagged again."""
+    verify = _workflow()["jobs"]["verify"]
+    name = "Every release note is in the changelog"
+    step = _step(verify, name)
+    assert step["if"] == _PUSH_ONLY
+    assert step["run"] == "uv run python tools/release_notes.py check-release"
+    names = [s.get("name") for s in verify["steps"]]
+    assert names.index(name) == names.index("Tag matches the lockstep version") + 1
+
+
 def test_the_pypi_project_preflight_runs_before_any_upload_and_only_on_a_tag() -> None:
     """A distribution with no PyPI project must be refused, not discovered mid-upload.
 

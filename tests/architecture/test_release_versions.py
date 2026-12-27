@@ -304,6 +304,13 @@ def test_the_release_notes_use_the_declared_subsection_vocabulary() -> None:
     )
 
 
+def test_a_release_note_opens_a_declared_subsection() -> None:
+    """The type in a note's file name becomes its heading, so the two lists are one (ADR 0286)."""
+    settings = tomllib.loads((_REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    kinds = settings["tool"].get("towncrier", {}).get("type", [])
+    assert {kind["name"] for kind in kinds} == _CHANGELOG_SUBSECTIONS
+
+
 def test_the_legacy_subsection_allowlist_only_shrinks() -> None:
     """An allowlist entry that outlived its subject is how a ratchet rots."""
     sections = _changelog_subsections()
