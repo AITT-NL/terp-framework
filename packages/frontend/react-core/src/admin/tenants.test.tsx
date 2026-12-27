@@ -247,6 +247,21 @@ describe("the tenants", () => {
   });
 });
 
+it.each([
+  ["/admin/tenants/new", "New organisation", /Administrator's email/],
+  ["/admin/members/new", "Add somebody", /Email/],
+])("asks before what was typed on %s is lost", async (path, title, label) => {
+  const { router } = openAs(path, { permissions: [...TENANTS, ...MEMBERS], role: 30, inside: 30 });
+  await heading(title);
+  type(label, "ann@example.com");
+  press("Cancel");
+  await screen.findByRole("dialog", { name: "Leave without saving?" });
+  confirm("Stay on this page");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(router.state.location.pathname).toBe(path);
+  expect(screen.getByLabelText(label)).toHaveValue("ann@example.com");
+});
+
 it("offers to say who runs a tenant to who can give that role, and to nobody else", async () => {
   const north = { "GET tenancy/t1": () => json(tenant("t1", "North")) };
   openAs("/admin/tenants/new", { permissions: TENANTS, role: 30, administrator: 90 });

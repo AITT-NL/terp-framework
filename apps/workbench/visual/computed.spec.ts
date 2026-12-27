@@ -650,7 +650,7 @@ test("a password field is named by its label alone, not by the toggle inside it"
   // as already correct while the browser disagreed. A test that passes because the environment is
   // wrong in the same direction as the code is worse than no test.
   await page.goto("/?theme=midday&only=admin-user-create");
-  await page.locator('[data-terp="admin-form"]').waitFor({ state: "visible" });
+  await page.locator('[data-terp="page"] form').waitFor({ state: "visible" });
   const field = page.locator('[data-terp="input-password"] input');
   await expect(field).toHaveAccessibleName("Password");
   // The toggle keeps a name of its own; the point is that the two do not merge.

@@ -180,6 +180,18 @@ describe("ConfirmDialog", () => {
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
+  it("stays open on the second click of the double click that opened it", () => {
+    const onOpenChange = vi.fn();
+    render(
+      <ConfirmDialog open onOpenChange={onOpenChange} onConfirm={() => {}} title="Delete?" />,
+    );
+
+    fireEvent.click(screen.getByRole("dialog"), { detail: 2 });
+    expect(onOpenChange).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("dialog"), { detail: 1 });
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
   it("locks body scroll while open and restores it on close", () => {
     const { rerender } = render(
       <ConfirmDialog open onOpenChange={() => {}} onConfirm={() => {}} title="Delete?" />,

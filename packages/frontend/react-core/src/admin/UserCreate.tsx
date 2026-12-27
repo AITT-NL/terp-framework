@@ -3,9 +3,9 @@ import { useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
 
 import { Field } from "../Field";
+import { FormPage } from "../FormPage";
 import { Icon } from "../icons";
 import { Stack } from "../layout";
-import { Page } from "../Page";
 import { PageActions } from "../PageActions";
 import { useAuth, useTerpClient } from "../TerpProvider";
 import { useToast } from "../toast";
@@ -86,13 +86,15 @@ export function UserCreate() {
   }
 
   return (
-    <Page
+    <FormPage
       title={strings.provisionUser}
-      breadcrumbs={[
+      parents={[
         { ...adminCrumb(strings), to: "/admin" },
         { label: strings.adminUsers, to: "/admin/users" },
       ]}
       renderLink={renderAdminCrumb}
+      unsaved={email !== "" || password !== ""}
+      saving={creating}
       actions={
         <PageActions
           secondary={
@@ -113,48 +115,46 @@ export function UserCreate() {
         />
       }
     >
-      <div data-terp="admin-form">
-        <Stack id={FORM_ID} as="form" gap={4} onSubmit={onSubmit}>
-          {rungs.length === 0 && ladderError !== null && <Alert tone="danger">{ladderError}</Alert>}
-          <Field label={strings.email} error={fieldErrors.email}>
-            <Input
-              type="email"
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-              required
-            />
-          </Field>
-          <Field label={strings.password} error={fieldErrors.password}>
-            <Input
-              type="password"
-              // The admin is setting someone else's password, so this is never the browser's saved
-              // credential: `new-password` stops a manager offering the admin's own.
-              autoComplete="new-password"
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              required
-            />
-          </Field>
-          <Field label={strings.role} error={fieldErrors.role}>
-            {/* `options` + `onValueChange` rather than an `<option>` per rank and a raw
-                change event: the same three rows, as data. No cast is removed here — this file
-                never had one, because `role` was already a plain string — and `T` degrades to
-                `string` for the same reason, since the option values are `String(rank)` rather
-                than members of a declared union. What this conversion buys is the list, not the
-                type: the rank is a number in the ladder and a string in the DOM, which is why
-                `String(rank)` is the option value and `role` stays a string until the POST body
-                coerces it. The typed half has its exhibit in an app that owns an enum. */}
-            <Select
-              options={rungs.map((option) => ({
-                value: String(option.rank),
-                label: option.label,
-              }))}
-              value={role}
-              onValueChange={setRole}
-            />
-          </Field>
-        </Stack>
-      </div>
-    </Page>
+      <Stack id={FORM_ID} as="form" gap={4} onSubmit={onSubmit}>
+        {rungs.length === 0 && ladderError !== null && <Alert tone="danger">{ladderError}</Alert>}
+        <Field label={strings.email} error={fieldErrors.email}>
+          <Input
+            type="email"
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+            required
+          />
+        </Field>
+        <Field label={strings.password} error={fieldErrors.password}>
+          <Input
+            type="password"
+            // The admin is setting someone else's password, so this is never the browser's saved
+            // credential: `new-password` stops a manager offering the admin's own.
+            autoComplete="new-password"
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+            required
+          />
+        </Field>
+        <Field label={strings.role} error={fieldErrors.role}>
+          {/* `options` + `onValueChange` rather than an `<option>` per rank and a raw
+              change event: the same three rows, as data. No cast is removed here — this file
+              never had one, because `role` was already a plain string — and `T` degrades to
+              `string` for the same reason, since the option values are `String(rank)` rather
+              than members of a declared union. What this conversion buys is the list, not the
+              type: the rank is a number in the ladder and a string in the DOM, which is why
+              `String(rank)` is the option value and `role` stays a string until the POST body
+              coerces it. The typed half has its exhibit in an app that owns an enum. */}
+          <Select
+            options={rungs.map((option) => ({
+              value: String(option.rank),
+              label: option.label,
+            }))}
+            value={role}
+            onValueChange={setRole}
+          />
+        </Field>
+      </Stack>
+    </FormPage>
   );
 }
