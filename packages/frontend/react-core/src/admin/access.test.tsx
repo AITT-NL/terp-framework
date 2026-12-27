@@ -678,7 +678,7 @@ describe("the assignment panel", () => {
     // text query, so "shown" and "present in the DOM" are two different claims and only the
     // first is the one that matters to somebody reading the screen.
     await waitFor(() =>
-      expect(screen.getByRole("alert")).toHaveTextContent("the rungs could not be read"),
+      expect(screen.getByRole("alert")).toHaveTextContent("Something went wrong on the server."),
     );
     // No strips at all, so there is nothing to click and nothing to misread.
     expect(screen.queryByRole("radiogroup", { name: "Notes" })).not.toBeInTheDocument();

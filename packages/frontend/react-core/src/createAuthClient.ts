@@ -1,5 +1,7 @@
 import { createTerpClient, type TerpClient } from "@terpjs/contract";
 
+import { markUnanswered } from "./unanswered";
+
 /** Returns the current bearer token, or null when signed out. */
 export type TokenGetter = () => string | null;
 
@@ -103,7 +105,9 @@ export function createAuthClient(
       if (retry.session !== session()) return response;
       if (refreshed) {
         retry.request.headers.set("Authorization", `Bearer ${refreshed}`);
-        const replayed = await fetch(retry.request);
+        const replayed = await fetch(retry.request).catch((error: unknown) => {
+          throw markUnanswered(error);
+        });
         if (replayed.status === 401 && retry.session === session()) {
           // The subject was revoked between refresh and replay: the session is dead even
           // though the refresh succeeded — clear it so the app falls back to login.
@@ -115,10 +119,11 @@ export function createAuthClient(
       options.onUnauthorized?.();
       return response;
     },
-    onError({ id }) {
+    onError({ id, error }) {
       // A network failure produces no onResponse; drop the retained clone here so the
       // retry map cannot grow unboundedly under flaky connectivity.
       retryRequests.delete(id);
+      markUnanswered(error);
     },
   });
   return client;

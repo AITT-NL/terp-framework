@@ -229,13 +229,14 @@ describe("LoginView says why the sign-in did not work", () => {
       "Dit account heeft een rol die deze app niet kent. Vraag een beheerder om het een andere rol te geven.",
     ],
     ["a code without a wording", refusal("desk_closed", CLOSED, 403), CLOSED, CLOSED],
+    ["a 401 without a code", async () => new Response("<p>Unauthorized</p>", { status: 401 }), FAILED, FAILED_NL],
     [
-      "a refusal without a code",
+      "a proxy whose server is down",
       async () => new Response("<p>Bad gateway</p>", { status: 502 }),
-      FAILED,
-      FAILED_NL,
+      "The application cannot reach its server.",
+      "De applicatie kan de server niet bereiken.",
     ],
-    ["a failing server without a code", async () => new Response(null, { status: 500 }), FAILED, FAILED_NL],
+    ["a failing server without a code", async () => new Response(null, { status: 500 }), SERVER, SERVER_NL],
     [
       "a request that the API could not read",
       async () => json({ detail: [{ loc: ["body", "email"], msg: "Too long." }] }, 422),

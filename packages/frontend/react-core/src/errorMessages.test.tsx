@@ -123,6 +123,53 @@ describe("useErrorMessage under a locale", () => {
   });
 });
 
+describe("a request that the app itself did not answer", () => {
+  /** The error that a page gets for an answer of something in between, such as a proxy. */
+  function answered(status: number, error: unknown = "<h1>Bad gateway</h1>"): unknown {
+    try {
+      return unwrap({ error, response: new Response(null, { status }) });
+    } catch (failure) {
+      return failure;
+    }
+  }
+
+  function renderDutch(error: unknown, own: Record<string, string> = {}) {
+    render(
+      <LocaleProvider locales={{ nl: LOCALE_NL, en: LOCALE_EN }} defaultLocale="nl">
+        <ErrorMessagesProvider messages={own}>
+          <Probe error={error} />
+        </ErrorMessagesProvider>
+      </LocaleProvider>,
+    );
+    return screen.getByRole("status");
+  }
+
+  it.each([
+    [502, "De applicatie kan de server niet bereiken."],
+    [503, "De applicatie kan de server niet bereiken."],
+    [504, "De applicatie kan de server niet bereiken."],
+    [500, "Er ging iets mis op de server. Probeer het zo opnieuw."],
+    [413, "Dit is te groot om te versturen. Maak het kleiner en probeer het opnieuw."],
+    [429, "Te veel verzoeken tegelijk. Wacht even en probeer het opnieuw."],
+    [404, "Het verzoek is mislukt. Probeer opnieuw."],
+  ])("says what the status %i of a proxy means, in the active locale", (status, words) => {
+    expect(renderDutch(answered(status))).toHaveTextContent(words);
+  });
+
+  it("keeps the words that an app has for such a failure", () => {
+    expect(renderDutch(answered(500, undefined), { internal_error: "Bel de helpdesk." })).toHaveTextContent(
+      "Bel de helpdesk.",
+    );
+  });
+
+  it.each([
+    ["a sentence without a code", { detail: "The desk is closed until Monday." }],
+    ["the fields that are wrong", { detail: [{ loc: ["body", "title"], msg: "Too long." }] }],
+  ])("leaves %s to the server that said it", (_case, answer) => {
+    expect(renderDutch(answered(503, answer))).toHaveTextContent("(none)");
+  });
+});
+
 describe("a password that the app refuses", () => {
   const DETAIL = "Weak password: must be at least 14 characters; must not be a common or easily guessed password.";
   const short = { code: "password_too_short", loc: "", msg: "must be at least 14 characters", limit: 14 };

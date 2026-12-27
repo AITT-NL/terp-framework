@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { createAuthClient } from "./createAuthClient";
+import { isUnanswered } from "./unanswered";
 
 function jsonResponse(): Response {
   return new Response("{}", {
@@ -246,6 +247,32 @@ describe("createAuthClient", () => {
       expect(held).toHaveLength(2);
       expect(onUnauthorized).not.toHaveBeenCalled();
     });
+  });
+
+  it.each([
+    ["no connection", new TypeError("Failed to fetch"), true],
+    ["no answer in time", new DOMException("signal timed out", "TimeoutError"), true],
+    // The page itself stopped waiting, so nothing is wrong with the server.
+    ["a request that was called off", new DOMException("aborted", "AbortError"), false],
+  ])("tells %s apart, and throws the browser's own error", async (_case, error, unanswered) => {
+    vi.stubGlobal("fetch", vi.fn<typeof fetch>(async () => Promise.reject(error)));
+    const client = createAuthClient("https://api.test", () => "token");
+    await expect(client.GET("/api/v1/me/", {})).rejects.toBe(error);
+    expect(isUnanswered(error)).toBe(unanswered);
+  });
+
+  it("knows it as well when the connection is lost before the request is sent again", async () => {
+    const lost = new TypeError("Failed to fetch");
+    const fetchMock = vi.fn<typeof fetch>(async () => {
+      if (fetchMock.mock.calls.length === 1) return new Response("{}", { status: 401 });
+      throw lost;
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const client = createAuthClient("https://api.test", () => "old-token", {
+      refreshAccessToken: async () => "new-token",
+    });
+    await expect(client.GET("/api/v1/me/", {})).rejects.toBe(lost);
+    expect(isUnanswered(lost)).toBe(true);
   });
 
   it("does not refresh auth endpoints themselves", async () => {

@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 
 import { fillPlaceholders, useStrings, useUiText } from "./uiText";
 import type { TerpStrings, UiText } from "./uiText";
+import { isUnanswered } from "./unanswered";
 import { ApiError } from "./unwrap";
 
 /**
@@ -110,6 +111,20 @@ function wordedReasons(error: unknown, strings: TerpStrings): string | null {
   return said.join(" ");
 }
 
+/**
+ * What it means that something before the app answered in its place, or that nothing did: the code
+ * of the platform that says the same, or the words themselves where there is no such code.
+ */
+function unansweredWords(error: object, messages: ErrorMessages, strings: TerpStrings): UiText {
+  // Nothing at all came back, or a gateway says that the server behind it does not answer.
+  if (!(error instanceof ApiError) || [502, 503, 504].includes(error.status)) {
+    return strings.backendUnreachableTitle;
+  }
+  if (error.status === 413) return messages.request_too_large!;
+  if (error.status === 429) return messages.rate_limited!;
+  return error.status >= 500 ? messages.internal_error! : strings.requestFailed;
+}
+
 /** The app's own map only; the built-in wording is read from the locale at every use. */
 const ErrorMessagesContext = createContext<ErrorMessages>({});
 
@@ -135,7 +150,8 @@ export function ErrorMessagesProvider({ messages, children }: ErrorMessagesProvi
  * Resolve a caught failure to display copy: the mapped message for the error's
  * stable `code` when one is registered, else what its reasons say when all of those have words (a
  * weak password), else `null` (callers fall back to the error's own message — the backend `detail`). Reads the error's `code`
- * property, as carried by `ApiError` thrown from `unwrap`.
+ * property, as carried by `ApiError` thrown from `unwrap`. A request of `useTerpClient` that the app
+ * itself did not answer, because the connection or the server was gone, has no code and is worded too.
  */
 export function useErrorMessage(): (error: unknown) => string | null {
   const appMessages = useContext(ErrorMessagesContext);
@@ -153,7 +169,7 @@ export function useErrorMessage(): (error: unknown) => string | null {
       }
       const { code } = error as { code?: unknown };
       if (typeof code !== "string") {
-        return null;
+        return isUnanswered(error) ? resolve(unansweredWords(error, messages, strings)) : null;
       }
       const message = messages[code];
       return message === undefined ? wordedReasons(error, strings) : resolve(message);

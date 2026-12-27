@@ -39,22 +39,14 @@ export interface DevCredentials {
 }
 
 /**
- * True when a request ended without an answer: `fetch` rejects with a `TypeError` when the
- * connection failed, and with a `TimeoutError` when the wait was cut off.
- */
-function gotNoAnswer(error: unknown): boolean {
-  return ["TypeError", "TimeoutError"].includes((error as Error).name);
-}
-
-/**
  * The default signed-out screen: collects credentials and calls the auth session. Used by
  * {@link renderTerpApp}/`RequireAuth` unless an app supplies its own login view. Pass
  * {@link LoginViewProps.ssoProviders} to add SSO provider buttons under the form.
  *
- * A sign-in that did not work says why: the wording of the answer's code (`useErrorMessage`, so an
- * app's own words win), else the server's sentence for a code without one, else that the server
- * cannot be reached. A wrong address or password always reads "Check your credentials", and so do
- * another 401 without a wording and an answer without a code.
+ * A sign-in that did not work says why: the wording of the answer's code, or of a server that did not
+ * answer (`useErrorMessage`, so an app's own words win), else the server's sentence for a code without
+ * one. A wrong address or password always reads "Check your credentials", and so do another 401
+ * without a wording and an answer of the server without a code.
  *
  * It renders no inline styles: the full-viewport page, the card, the brand row, both button
  * groups, the separator and the error line take their geometry and ink from the injected
@@ -87,20 +79,18 @@ export function LoginView({ title, logo, logoDark, ssoProviders = [], devCredent
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  /** The wording for the failure's code, except for the refusal every wrong credential gets. */
-  function codeWording(failure: unknown): string | null {
+  /** The wording for the failure, except for the refusal every wrong credential gets. */
+  function wording(failure: unknown): string | null {
     // The platform's words for this code ("Sign in to continue.") are for a session that ended.
-    const refused = failure instanceof ApiError && failure.code === "authentication_required";
+    const refused =
+      failure instanceof ApiError &&
+      (failure.code === undefined ? failure.status === 401 : failure.code === "authentication_required");
     return refused ? null : messageForCode(failure);
   }
 
   function signInFailure(failure: unknown): string {
-    const wording = codeWording(failure);
-    if (wording !== null) return wording;
-    if (failure instanceof ApiError && failure.code !== undefined && failure.status !== 401) {
-      return failure.message;
-    }
-    return gotNoAnswer(failure) ? strings.backendUnreachableTitle : strings.signInFailed;
+    const isCoded = failure instanceof ApiError && failure.code !== undefined && failure.status !== 401;
+    return wording(failure) ?? (isCoded ? failure.message : strings.signInFailed);
   }
 
   async function onSubmit(event: FormEvent) {
@@ -123,14 +113,14 @@ export function LoginView({ title, logo, logoDark, ssoProviders = [], devCredent
       // Navigates away on success; only a failed authorize fetch reaches the catch.
       await sso.begin(provider.name);
     } catch (failure) {
-      setError(codeWording(failure) ?? strings.ssoFailed);
+      setError(wording(failure) ?? strings.ssoFailed);
       setBusy(false);
     }
   }
 
   const ssoError =
     sso.error !== null && sso.error !== undefined
-      ? (codeWording(sso.error) ?? strings.ssoFailed)
+      ? (wording(sso.error) ?? strings.ssoFailed)
       : null;
 
   return (

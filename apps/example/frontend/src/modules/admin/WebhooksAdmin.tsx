@@ -22,7 +22,7 @@ import { useMemo, useState } from "react";
 import type { FormEvent } from "react";
 
 import type { components, paths } from "../../api/schema";
-import { Refused, useRefusal } from "../../refusal";
+import { Refused, useRefusal, useWhy } from "../../refusal";
 import { ADMIN_PARENTS, renderAdminCrumb } from "./crumbs";
 
 type SubscriptionRead = components["schemas"]["WebhookSubscriptionRead"];
@@ -98,6 +98,7 @@ export function WebhooksAdmin() {
   const [pendingDelete, setPendingDelete] = useState<SubscriptionRead | null>(null);
   const [deleting, setDeleting] = useState(false);
   const refusal = useRefusal();
+  const why = useWhy();
 
   const repository = useMemo(
     () =>
@@ -138,12 +139,7 @@ export function WebhooksAdmin() {
       refetch();
     } catch (error) {
       toast.warning(
-        error instanceof Error
-          ? error.message
-          : text({
-              id: "admin.webhooks.toast.createFailed",
-              message: "Could not create the subscription",
-            }),
+        why(error, text({ id: "admin.webhooks.toast.createFailed", message: "Could not create the subscription" })),
       );
     } finally {
       setCreating(false);
@@ -171,11 +167,7 @@ export function WebhooksAdmin() {
       );
       refetch();
     } catch (error) {
-      toast.warning(
-        error instanceof Error
-          ? error.message
-          : text({ id: "admin.webhooks.toast.updateFailed", message: "Update failed" }),
-      );
+      toast.warning(why(error, text({ id: "admin.webhooks.toast.updateFailed", message: "Update failed" })));
     }
   }
 

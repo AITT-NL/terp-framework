@@ -24,7 +24,7 @@ import { useMemo, useState } from "react";
 import type { FormEvent } from "react";
 
 import type { components, paths } from "../../api/schema";
-import { Refused, useRefusal } from "../../refusal";
+import { Refused, useRefusal, useWhy } from "../../refusal";
 import { ADMIN_PARENTS, renderAdminCrumb } from "./crumbs";
 
 type GrantRead = components["schemas"]["GrantRead"];
@@ -72,6 +72,7 @@ export function AccessGrantsAdmin() {
   const [pendingRevoke, setPendingRevoke] = useState<GrantRead | null>(null);
   const [revoking, setRevoking] = useState(false);
   const refusal = useRefusal();
+  const why = useWhy();
 
   const repository = useMemo(
     () =>
@@ -115,12 +116,7 @@ export function AccessGrantsAdmin() {
       setVersion((v) => v + 1);
     } catch (error) {
       toast.warning(
-        error instanceof Error
-          ? error.message
-          : text({
-              id: "admin.grants.toast.createFailed",
-              message: "Could not create the grant",
-            }),
+        why(error, text({ id: "admin.grants.toast.createFailed", message: "Could not create the grant" })),
       );
     } finally {
       setCreating(false);

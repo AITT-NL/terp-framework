@@ -7,6 +7,7 @@ import type { TerpStrings } from "../uiText";
 
 import { buildModuleRows } from "./accessModel";
 import type { ModuleRow } from "./accessModel";
+import { useReason } from "./refusal";
 
 /** One rung of the app's declared ladder, ready to render. */
 export interface AdminRoleOption {
@@ -45,7 +46,7 @@ export interface AccessLadder {
   modules: ModuleRow[];
   /** True while the model is in flight. */
   loading: boolean;
-  /** The last failure message, or `null`. */
+  /** Why the model could not be read, or `null`. */
   error: string | null;
 }
 
@@ -68,7 +69,8 @@ export function useAccessLadder(strings: TerpStrings): AccessLadder {
   const [rungs, setRungs] = useState<AdminRoleOption[]>([]);
   const [modules, setModules] = useState<ModuleRow[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [cause, setCause] = useState<unknown>(null);
+  const reason = useReason();
 
   useEffect(() => {
     let live = true;
@@ -93,9 +95,9 @@ export function useAccessLadder(strings: TerpStrings): AccessLadder {
         if (!live) return;
         setRungs(ladder(model.roles));
         setModules(buildModuleRows(model));
-        setError(null);
-      } catch (cause: unknown) {
-        if (live) setError(cause instanceof Error ? cause.message : String(cause));
+        setCause(null);
+      } catch (error: unknown) {
+        if (live) setCause(error);
       } finally {
         if (live) setLoading(false);
       }
@@ -105,5 +107,5 @@ export function useAccessLadder(strings: TerpStrings): AccessLadder {
     };
   }, [client, strings, readsModel, ownRoles]);
 
-  return { rungs, modules, loading, error };
+  return { rungs, modules, loading, error: cause === null ? null : reason(cause) };
 }
