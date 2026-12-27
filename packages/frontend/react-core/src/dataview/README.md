@@ -219,9 +219,8 @@ versioned envelope; corrupt data falls back to defaults) and
 - **Density**: `density="compact"` stamps `data-density="compact"` on the root, which
   re-scopes the live density tokens for the whole subtree — cell padding here, plus the
   control heights `Button`, `Input` and `Select` already read, so the toolbar tightens
-  with the table. `"comfortable"` is the default and stamps no attribute, because
-  comfortable is what the token sheet declares on `:root`; the consequence is that
-  `density="comfortable"` cannot make one view comfortable inside a compact subtree.
+  with the table. Left out, a view follows the shell. `density="comfortable"` keeps one view
+  comfortable inside a compact shell.
 - **Variants**: `variant="embedded"` renders a plain compact view (no view toggle, no
   page-size selector, no pagination footer, all rows) for panels/detail sections.
 - **i18n**: no hard-coded user-facing strings. The defaults are framework strings — the

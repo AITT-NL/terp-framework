@@ -55,25 +55,14 @@ interface DataViewBaseProps<T> {
   /** "embedded" renders a plain compact view: no view toggle, no page-size selector, no footer. */
   variant?: "full" | "embedded";
   /**
-   * How tightly this view packs its cells and controls (default `"comfortable"`).
+   * How tightly this view packs its cells and controls.
    *
    * `"compact"` stamps `data-density="compact"` on the root, which re-scopes the live
    * density tokens for the whole subtree — cell padding here, and the control heights
    * `Button`, `Input` and `Select` already read, so the toolbar tightens with the table.
    *
-   * `"comfortable"` stamps NO attribute, because comfortable IS the token sheet's
-   * `:root` value and an attribute for it would match no rule. The consequence worth
-   * (Historic note, since the prop's behaviour changed: `"comfortable"` used to stamp
-   * nothing, on the grounds that comfortable was the sheet's own `:root` value — which was
-   * true until the shell could make an ancestor compact. Both values are stamped now, and
-   * both have a rule. Where nothing above is compact the two compute identically, so the
-   * change is zero-diff by construction.)
-   *
-   * What used to be worth knowing: inside an already-compact subtree, `density="comfortable"`
-   * did not make
-   * this view comfortable again. Expressing that needs a named comfortable copy of
-   * each live token, which ADR 0094 defers until something asks — nothing can ask
-   * until the shell takes a density of its own.
+   * Left out, the view follows what is above it, such as a compact shell. `"comfortable"` is
+   * stamped too and has a rule of its own, so it keeps one view comfortable in there.
    */
   density?: DataViewDensity;
   enableSelection?: boolean;
@@ -165,7 +154,6 @@ function DataViewInner<T>(props: DataViewProps<T>) {
   const { strings, resolve, format } = useDataViewText();
   const formatNumber = useFormatNumber();
   const embedded = props.variant === "embedded";
-  // Only the compact value is expressible as an attribute; see the prop's doc comment.
   const densityAttribute = props.density;
   // Hoisted rather than written inline at the two roots, which is what the density
   // attribute above already does and what keeps the marker scanner out of a trap: it

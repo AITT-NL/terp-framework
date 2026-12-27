@@ -102,4 +102,7 @@ disabled button, or a sentence in its place, is fine too.
   and action or permission where the Policy asks more.
 - The role of a route or an entry is the app-wide one. Where people have a role in the module
   itself (terp guide permissions), leave it out there and keep Authorized.
+- A button that is switched off for another reason, such as a form that is not complete yet, says
+  why in visible text beside it. A tooltip on it reaches only somebody with a mouse: a disabled
+  button takes no focus.
 """

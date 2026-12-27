@@ -143,13 +143,10 @@ export const TERP_STYLES_CSS = `
    density moves the header's inline axis only, and tying a comfortable header
    to the compact scale would surprise anyone moving it from theme.css.
 
-   "comfortable" is the token sheet's :root value, so the attribute for it
-   matches no rule — an app sets density per subtree (the shell for an app-wide
-   default, an embedded DataView for one table), never per rule. A comfortable
-   island inside a compact subtree is not expressible yet; that needs a named
-   comfortable copy of each live token, which ADR 0094 defers until something
-   asks for it. Nothing does until AppShell takes a density of its own, which is
-   the first time a DataView can find itself inside an already-compact subtree.
+   An app sets density per subtree (the shell for an app-wide default, an
+   embedded DataView for one table), never per rule. "comfortable" is the token
+   sheet's :root value and has a rule of its own below, so a comfortable island
+   inside a compact subtree works.
 
    Unlayered on purpose: the contract's token sheet declares these on :root
    without a layer, and an unlayered declaration beats a layered one whatever

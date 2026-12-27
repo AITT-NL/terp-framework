@@ -1,9 +1,11 @@
-"""Filesystem discovery primitive (internal, composition-root use only).
+"""Discovery primitives (internal, composition-root use only).
 
-A pure, side-effect-free walk over an app's domain roots. It imports no domain
-code, so it is safe to call from low-level contexts (e.g. Alembic) without
-triggering import side effects. The composition root (a later phase) builds
-router/model/event wiring on top of this.
+:func:`iter_domain_packages` is a pure, side-effect-free walk over an app's domain
+roots. It imports no domain code, so it is safe to call from low-level contexts (e.g.
+Alembic) without triggering import side effects; :mod:`terp.core.migrations` finds each
+module's history with it. :func:`iter_capability_specs` does import: it loads the installed
+capabilities, which ``create_app(discover_capabilities=True)`` mounts. An app's own modules
+are never discovered: ``create_app`` takes them as a list.
 """
 
 from __future__ import annotations

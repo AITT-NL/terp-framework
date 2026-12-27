@@ -292,7 +292,7 @@ the mapping inside the gate would be a second, worse copy of a solved problem.
 
 So it is delegated to deptry, and unlike the platform's own advisory run over its
 packages, it BLOCKS: the failure it catches is a green gate over an undeclared import
-on a path no test reaches \— the app works on the machine where a transitive
+on a path no test reaches — the app works on the machine where a transitive
 dependency happens to be installed, and dies on a clean one.
 
 Adopt it by declaring the table (a project from the template already has it):
@@ -314,15 +314,15 @@ Adopt it by declaring the table (a project from the template already has it):
 
 and installing the tool: `uv add --dev deptry`.
 
-`terp verify --profile full` then runs it. No table, no check \— it skips with a note
+`terp verify --profile full` then runs it. No table, no check — it skips with a note
 rather than failing an app that never adopted it. Table but no tool is a RED, not a
 skip: hygiene you declared and cannot check is not hygiene.
 
 What it catches, and why each one is a real outage:
-  DEP001  imported, never declared      \— works here, ImportError on a clean install
-  DEP002  declared, never imported      \— install surface (and CVE surface) for nothing
-  DEP003  imported transitively         \— works until the middle package drops it
-  DEP004  a dev dependency in app code  \— absent from the production image
+  DEP001  imported, never declared      — works here, ImportError on a clean install
+  DEP002  declared, never imported      — install surface (and CVE surface) for nothing
+  DEP003  imported transitively         — works until the middle package drops it
+  DEP004  a dev dependency in app code  — absent from the production image
 
 Run it directly while fixing: `uv run deptry .`
 

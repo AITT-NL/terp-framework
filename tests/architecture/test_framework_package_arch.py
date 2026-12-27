@@ -16,7 +16,11 @@ were scanned, and scanning them found the `TenantScopedService.create` /
 This suite is that same pattern, pointed at the framework's own packages, in the
 order they can actually be held:
 
-* **migrations** passes the whole harness outright, with no opt-outs at all.
+* **migrations** has no findings and no opt-outs, and that says little. The walk that most
+  rules share skips a folder called `migrations`, because in an app that holds generated
+  revisions, and this package is one. Only the few rules with a walk of their own (raw SQL,
+  credentials, outbound HTTP and the like) read its files. The size rule does not, and
+  neither does `OVERSIZED.json`: a file over the cap there is seen by nothing.
 * **arch** passes with a checked-in budget: six oversized rule modules and one
   build-time CLI diagnostic, each carrying a justified marker. Six of those seven are
   the size cap, which is the honest shape of the finding — the largest is
@@ -64,7 +68,7 @@ _PACKAGES = {
     "migrations": ("migrations/src/terp/migrations", "terp.migrations"),
 }
 
-#: Clean with no opt-outs at all.
+#: No findings and no opt-outs, from the few rules that read it (see the module docstring).
 _CLEAN = ("migrations",)
 #: Clean with a checked-in, justified, ratcheted budget.
 _BUDGETED = ("arch",)
