@@ -76,6 +76,28 @@ def test_a_refusal_carries_each_reason_with_its_number() -> None:
     assert envelope["detail"] == f"Weak password: {'; '.join(strict.violations('password'))}."
 
 
+def test_a_rule_that_an_app_adds_is_enforced_and_said() -> None:
+    """The client has no words for such a rule, so the refusal has the sentence and no reasons."""
+
+    class NoAppName(PasswordPolicy):
+        def violations(self, password: str) -> list[str]:
+            own = ["must not contain the name of the app"] if "desk" in password.lower() else []
+            return [*super().violations(password), *own]
+
+    with pytest.raises(WeakPasswordError) as excinfo:
+        NoAppName().validate("Orderdesk1")
+    assert excinfo.value.message == (
+        "Weak password: must be at least 12 characters; must not contain the name of the app."
+    )
+    assert excinfo.value.details == ()
+    with pytest.raises(WeakPasswordError, match="the name of the app"):
+        NoAppName().validate("Orderdesk-2026-x")
+    # Where only the framework's rules refuse, the client still gets the reasons.
+    with pytest.raises(WeakPasswordError) as excinfo:
+        NoAppName().validate("short-1")
+    assert [reason.code for reason in excinfo.value.details] == ["password_too_short"]
+
+
 # --- consumer overrides values, not shape (Tier-B) -------------------------- #
 def test_consumer_can_tighten_values() -> None:
     strict = PasswordPolicy(min_length=20, min_character_classes=3, denylist=("acme",))

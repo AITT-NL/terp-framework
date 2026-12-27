@@ -133,14 +133,14 @@ describe("a refused action of the user page", () => {
     openAt("/admin/users/u1", {
       "POST users/u1/deactivate": () => {
         asked += 1;
-        if (asked === 1) return refusal(409, "last_admin_protected", "Promote another administrator first.");
+        if (asked === 1) return refusal(409, "last_admin_protected");
         return new Promise<Response>((resolve) => (answer = resolve));
       },
     });
     await heading("kim@example.com");
     await more("Deactivate");
     confirm("Deactivate");
-    expect(await dialog().findByRole("alert")).toHaveTextContent("Promote another administrator first.");
+    expect(await dialog().findByRole("alert")).toHaveTextContent("Make somebody else an administrator first.");
 
     confirm("Cancel");
     await more("Deactivate");
@@ -194,7 +194,7 @@ describe("a refused action of the user page", () => {
     await act(() => router.navigate({ to: "/admin/users/$userId", params: { userId: "u2" } }));
     await heading("robin@example.com");
     await more("Deactivate");
-    await act(async () => answer(refusal(409, "last_admin_protected", "Promote another administrator first.")));
+    await act(async () => answer(refusal(409, "last_admin_protected")));
 
     expect(dialog().getByRole("button", { name: "Deactivate" })).toBeEnabled();
     expect(dialog().queryByRole("alert")).not.toBeInTheDocument();

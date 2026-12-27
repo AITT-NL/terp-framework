@@ -130,6 +130,23 @@ def test_an_unworded_code_is_still_emitted_and_still_unworded() -> None:
     assert sorted(code for code in _UNWORDED if code not in emitted or code in worded) == []
 
 
+def test_each_reason_of_a_weak_password_has_wording() -> None:
+    # One reason without words, and the reader gets the server's English for all of them.
+    sources = [
+        text
+        for root in (_CORE, _CAPABILITIES)
+        for path in root.rglob("*.py")
+        if "WeakPasswordError(" in (text := path.read_text(encoding="utf-8"))
+    ]
+    reasons = {code for text in sources for code in re.findall(r'\bcode="(\w+)"', text)}
+    messages = _MESSAGES.read_text(encoding="utf-8")
+    words = messages[messages.index("function wordedReasons") :]
+    words = words[: words.index("\n}\n")]
+    worded = set(re.findall(r'\["(\w+)", strings\.\w+\]', words))
+    assert "password_too_short" in reasons
+    assert sorted(reasons - worded) == [], "give each words in wordedReasons (errorMessages.tsx)"
+
+
 def test_the_core_is_read_whole() -> None:
     # A code from each place the core declares one: the taxonomy's base and a subclass, a class
     # in another module, a middleware envelope, a middleware send and the last-resort handler.

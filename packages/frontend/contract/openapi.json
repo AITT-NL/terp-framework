@@ -1760,6 +1760,11 @@
             "title": "Code",
             "type": "string"
           },
+          "limit": {
+            "description": "The number the reason is about, such as a least length, where it has one.",
+            "title": "Limit",
+            "type": "integer"
+          },
           "loc": {
             "description": "The field it is about. Empty when it is about the whole request.",
             "title": "Loc",

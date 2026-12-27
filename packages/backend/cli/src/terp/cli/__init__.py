@@ -1263,7 +1263,7 @@ Forms (react-core primitives)
 - Who may send it: "What a person may not do is not offered" in terp guide frontend.
 - Submit through the typed client: const client = useTerpClient();
   await unwrap(client.POST("/api/v1/invoices/", { body })); a failure throws ApiError
-  ({code, status, requestId, fields}) — map codes to copy with useErrorMessage, and show
+  ({code, status, requestId, fields, reasons}) — map codes to copy with useErrorMessage, and show
   success/failure with useToast(). Confirm a destructive action with ConfirmDialog
   (isPending while it runs), say a refusal in it (Alert or error of its Field), not in a toast.
 - WHERE `errors.number` ABOVE COMES FROM: ApiError.fields. The backend's typed envelope

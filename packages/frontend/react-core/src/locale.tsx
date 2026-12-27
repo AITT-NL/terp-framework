@@ -450,6 +450,16 @@ export const LOCALE_NL: LocaleCatalog = {
     errorCodeStillProcessing: "Dit wordt nog verwerkt. Wacht even en kijk dan opnieuw.",
     errorCodeIdempotencyNotSupported: "Deze actie ondersteunt geen automatische herhalingen. Neem contact op met ondersteuning om verder te gaan.",
     errorCodeIdempotencyReplayNotAuthorized: "Het eerdere resultaat kan niet worden getoond. Controleer de huidige status voordat je deze actie opnieuw verstuurt.",
+    errorCodeLastAdminProtected: "Dit is de laatste actieve beheerder. Maak eerst iemand anders beheerder.",
+    errorCodeOwnAccount: "Dit kun je niet met je eigen account doen. Vraag het een andere beheerder.",
+    errorCodeAddressTaken: "Een ander account heeft dit e-mailadres al. Gebruik een ander adres.",
+    errorCodeUndeclaredRole: "Dit account heeft een rol die deze app niet kent. Vraag een beheerder om het een andere rol te geven.",
+    errorCodeFileTypeNotAllowed: "Dit soort bestand is hier niet toegestaan. Kies een ander bestand.",
+    errorCodeFileContentMismatch: "De inhoud van dit bestand past niet bij de bestandssoort. Kies een ander bestand.",
+    errorCodeFileQuarantined: "Dit bestand is tegengehouden door de viruscontrole en kan niet worden gedownload.",
+    passwordTooShort: "Gebruik minstens {limit} tekens.",
+    passwordTooSimple: "Gebruik minstens {limit} van deze soorten tekens: kleine letters, hoofdletters, cijfers en andere tekens.",
+    passwordTooCommon: "Kies een wachtwoord dat moeilijker te raden is, zonder veelgebruikte woorden.",
   },
 };
 

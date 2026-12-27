@@ -1350,6 +1350,11 @@ export interface components {
              */
             code: string;
             /**
+             * Limit
+             * @description The number the reason is about, such as a least length, where it has one.
+             */
+            limit?: number;
+            /**
              * Loc
              * @description The field it is about. Empty when it is about the whole request.
              */

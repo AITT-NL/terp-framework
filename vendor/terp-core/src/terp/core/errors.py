@@ -12,7 +12,7 @@ Design notes
   frontend dispatches on a stable ``code`` instead of pattern-matching prose.
 * **Structured reasons, when there is more than one.** An error raised by a
   check that reports *everything* wrong at once may carry ``details`` — a list
-  of ``{code, loc, msg}`` (:class:`ErrorDetail`) — and the envelope grows a
+  of ``{code, loc, msg}``, some with a ``limit`` (:class:`ErrorDetail`) — and the envelope grows a
   fourth key. The three keys above are unaffected, so this is additive for
   every client. Without it the per-reason codes and locations survive only as
   substrings of the English ``detail``, which is not a contract.
@@ -54,14 +54,22 @@ class ErrorDetail:
     ``loc`` addresses whatever the caller submitted, in that thing's own terms
     — a field name, a dotted path, an index — and is empty when a reason is
     about the request as a whole.
+
+    ``limit`` is the number the reason is about, such as the least length of a
+    password. A client that words the reason in the reader's language needs it, and
+    must not have to find it in ``msg``. A reason without one leaves the key out.
     """
 
     code: str
     loc: str = ""
     msg: str = ""
+    limit: int | None = None
 
-    def as_dict(self) -> dict[str, str]:
-        return {"code": self.code, "loc": self.loc, "msg": self.msg}
+    def as_dict(self) -> dict[str, str | int]:
+        written: dict[str, str | int] = {"code": self.code, "loc": self.loc, "msg": self.msg}
+        if self.limit is not None:
+            written["limit"] = self.limit
+        return written
 
 
 class AppError(Exception):

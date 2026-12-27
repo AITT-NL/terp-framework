@@ -376,7 +376,8 @@ def test_the_schemas_have_the_keys_the_framework_writes() -> None:
     """One field more in an answer, or one less, and the document has to say so."""
     schemas = _app().openapi()["components"]["schemas"]
     assert _ADDED_SCHEMAS <= schemas.keys()
-    reason = ErrorDetail(code="too_low", loc="amount", msg="Below 0.")
+    plain = ErrorDetail(code="too_low", loc="amount", msg="Below 0.")
+    reason = ErrorDetail(code="too_low", loc="amount", msg="Below 5.", limit=5)
     short = build_error_envelope(ConflictError(), request_id="1")
     long = build_error_envelope(ConflictError(details=[reason]), request_id="1")
 
@@ -385,7 +386,7 @@ def test_the_schemas_have_the_keys_the_framework_writes() -> None:
     assert set(answer["required"]) == short.keys()
     assert answer["properties"]["details"]["items"] == {"$ref": "#/components/schemas/TerpErrorReason"}
     assert schemas["TerpErrorReason"]["properties"].keys() == reason.as_dict().keys()
-    assert set(schemas["TerpErrorReason"]["required"]) == reason.as_dict().keys()
+    assert set(schemas["TerpErrorReason"]["required"]) == plain.as_dict().keys()
 
 
 # --------------------------------------------------------------------------- #
