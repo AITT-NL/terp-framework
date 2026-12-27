@@ -326,7 +326,7 @@ def _fence(lease: Lease) -> tuple[ColumnElement[bool], ...]:
 
     Resource plus ``(holder, epoch)``. A superseded holder's statement matches zero rows,
     which is the whole fencing guarantee — expiry alone would let a paused worker come back
-    and write over its successor.
+    and renew or release its successor's lease.
     """
     return (
         col(ResourceLease.resource_kind) == lease.resource.kind,

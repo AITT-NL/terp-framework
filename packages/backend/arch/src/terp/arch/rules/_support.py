@@ -193,8 +193,8 @@ _MANAGED_OWNERSHIP_COLUMNS = frozenset({"owner_id"})
 # Hand-rolled lease columns: the shape a module reaches for when it needs "this row is
 # being worked on by someone, until some time". Declaring them on its own table is the
 # thing the lease seam replaces (ADR 0095), and the reason it is refused rather than
-# merely discouraged is that a hand-rolled lease has no *fence*: expiry alone lets a
-# paused worker wake up and write over the successor that took its work. Matched on the
+# merely discouraged is that a hand-rolled lease has no *fence*: nothing to check
+# a paused worker's save against once a successor took its work. Matched on the
 # persisted column name, so a read DTO exposing a lease field is unaffected.
 _HANDROLLED_LEASE_COLUMNS = frozenset(
     {
