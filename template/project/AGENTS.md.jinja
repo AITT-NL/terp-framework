@@ -492,7 +492,8 @@ compose the component that renders one. A framework screen you replace, such as 
 sign-in passed to `renderTerpApp({ login })`, is yours: its tests find it by role and
 accessible name, not by the markers the framework's screen carries. Every routed view
 renders a page archetype (`Page` / `OverviewPage` / `DetailPage` / `HubPage` /
-`DashboardPage` / `FormPage` / `SettingsPage` / `SplitPage` / `WorkspacePage`) — the router refuses an unframed view.
+`DashboardPage` / `FormPage` / `SettingsPage` / `SplitPage` / `WorkspacePage`): the router
+refuses an unframed view in development, and `uv run terp verify --profile full` is red on it.
 Choose the layout for the user’s task. Compose existing controls and use the body of
 a plain `Page` when a screen needs its own layout. A component can import a sibling
 `./Board.module.css` with a static default import and use `className={styles.board}`.

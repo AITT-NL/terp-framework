@@ -2,11 +2,12 @@
 /** What a person sees when a screen of the app fails, and how they go on from there. */
 import { RouterProvider, createMemoryHistory, notFound } from "@tanstack/react-router";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { lazy, type ComponentType } from "react";
+import { lazy, useEffect, useState, type ComponentType } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 import type { ModuleManifest } from "@terpjs/contract";
 
 import { LOCALE_EN, LOCALE_NL, LocaleProvider } from "./locale";
+import { LoadingState } from "./LoadingState";
 import { Page } from "./Page";
 import { buildAppRouter, type BuildAppRouterOptions } from "./router";
 import { RequireAuth } from "./RequireAuth";
@@ -33,9 +34,19 @@ const views: Record<string, ComponentType> = {
   Gone: () => {
     throw notFound();
   },
+  // Neither has a page component around what it shows first. The second gets one when its data is there.
+  Bare: () => <p>bare text</p>,
+  Slow: () => {
+    const [isHere, arrive] = useState(false);
+    useEffect(() => {
+      const timer = setTimeout(() => arrive(true), 3_000);
+      return () => clearTimeout(timer);
+    }, []);
+    return isHere ? <Page title="Slow">all rows</Page> : <LoadingState />;
+  },
 };
 
-const paths: Record<string, string> = { Home: "/", Orders: "/orders", Chart: "/chart", Gone: "/gone" };
+const paths: Record<string, string> = { Home: "/", Orders: "/orders", Chart: "/chart", Gone: "/gone", Bare: "/bare", Slow: "/slow" };
 const manifest: ModuleManifest = {
   name: "desk",
   routes: Object.entries(paths).map(([view, path]) => ({ path, view })),
@@ -78,6 +89,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
@@ -173,5 +185,40 @@ describe("a screen that fails", () => {
       await new Promise((turn) => setTimeout(turn, 0));
     });
     expect(drawn).toHaveBeenCalledTimes(times);
+  });
+});
+
+describe("a screen without a page component", () => {
+  // The clock runs on, and a test can move it: nothing here waits for seconds to pass.
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+  });
+  const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+
+  it("is refused in development, and the menu stays", async () => {
+    vi.stubEnv("DEV", true);
+    open("/bare");
+    await screen.findByText("bare text");
+    await pass(3_000);
+    expect(screen.getByRole("main")).toHaveTextContent('Terp routed view "Bare" must render a react-core page archetype');
+    expect(screen.queryByText("bare text")).not.toBeInTheDocument();
+    expect(menu().getByRole("link", { name: "Home" })).toBeInTheDocument();
+  });
+
+  it("is shown as it is in production", async () => {
+    open("/bare");
+    await screen.findByText("bare text");
+    await pass(10_000);
+    expect(screen.getByText("bare text")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("may still wait for its data in production", async () => {
+    open("/slow");
+    await screen.findByRole("status");
+    await pass(2_500);
+    expect(screen.getByRole("status")).toBeInTheDocument();
+    await pass(1_000);
+    expect(screen.getByText("all rows")).toBeInTheDocument();
   });
 });

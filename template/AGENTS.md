@@ -143,8 +143,8 @@ standard composition using the same content before making it the app's default.
    typography.
 5. Every routed view renders a page archetype (`Page` / `OverviewPage` / `DetailPage` /
    `FormPage` / `SettingsPage` / `SplitPage` / `DashboardPage` /
-   `HubPage` / `WorkspacePage`) — the router refuses an unframed view at runtime. In-app links go through
-   the router's `Link`, never a raw `<a href="/...">`. Generated apps also opt into the
+   `HubPage` / `WorkspacePage`) — the router refuses an unframed view in development, and
+   `terp verify --profile full` is red on it. In-app links go through the router's `Link`, never a raw `<a href="/...">`. Generated apps also opt into the
    `standard` slot-typed layout contract, declared once in
    `frontend/layout-contract.json` and read by both halves — the lint rule finds the file,
    `main.tsx` imports it: each archetype's body slot accepts only the contract's

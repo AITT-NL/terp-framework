@@ -545,6 +545,14 @@ describe("what is wrong whoever opens the screen is red", () => {
     ]);
   }, 60_000);
 
+  it("a screen that shows no page, also where the router does not refuse it", async () => {
+    const { STUCK } = await part<typeof OpenScreens>("openScreens.ts");
+    vi.stubEnv("DEV", false);
+    const found = await open({ "/": Home, "/bare": () => <p>No page</p> }, { given: { patience: STUCK } });
+    vi.unstubAllEnvs();
+    expect(only(found)).toMatchObject({ what: "it shows no page", on: ["/bare (View1)"] });
+  }, 60_000);
+
   it("what breaks outside every boundary, in an app that starts React by its default export", async () => {
     const start = async () => {
       const router = buildAppRouter([{ name: "desk", routes: [{ path: "/", view: "Home" }], nav: [] }], { title: "Desk", views: { Home } });

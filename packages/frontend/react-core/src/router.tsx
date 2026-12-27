@@ -80,28 +80,23 @@ export const PROFILE_PATH = "/profile";
 export const SWITCH_TENANT_PATH = "/switch-tenant";
 
 /**
- * How long a routed view may go unframed before the page-archetype guard refuses it.
+ * How long a routed view may go unframed in development before the page-archetype guard refuses it.
  *
  * The window used to be one macrotask, and one macrotask does not mean what the guard said it
  * meant. The case the grace exists for — an inner component resolving lazily — is a dynamic
  * `import()`, so the frame lands a *chunk fetch* later and never on the next tick; a view
  * framing on a plain `useEffect` → `setState` → commit can lose the race too, because that
  * commit goes through React's scheduler while the deadline is a timer, and on a loaded machine
- * the timer wins. Both shapes were refused: a correct code-split screen replaced by an error
- * boundary on exactly the slow devices that can least afford it, and a test suite that failed
- * on whichever file the CI runner happened to be busy with.
+ * the timer wins. Both shapes were refused.
  *
- * The asymmetry sets the number. Refusing early destroys a working screen in front of a user;
- * refusing late only delays a message a developer reads, and delays it by less than the time it
- * takes to look at what they just broke. So the budget is deliberately generous.
+ * Refusing late only delays a message that a developer reads, so the budget is deliberately
+ * generous. It is still a deadline: absence only becomes a fact once something declares the
+ * waiting over, so a chunk slower than this is refused.
  *
- * It is still a deadline, and the honest limit is that a chunk slower than this is refused. The
- * guard cannot be both fail-closed on an *absent* frame and patient without bound — absence
- * only becomes a fact once something declares the waiting over. Worth knowing while reading
- * that trade: unlike the layout contract, which pairs a lint rule with its runtime check, this
- * control has no build-time half — no lint rule reads the source for it and the Terp Standard
- * catalogs no entry — so this budget is the whole of the judgement, with no second control
- * behind it.
+ * That is why nothing is refused in a production build: there a slow answer is as likely as a
+ * missing frame, and the refusal took a working screen away from the person who used it. The
+ * build-time half is `terp verify --profile full`, which opens the app's screens (ADR 0257) and is red
+ * on one that shows no page, whether this guard speaks or not. No lint rule reads the source for it.
  */
 const ARCHETYPE_GRACE_MS = 2_000;
 
@@ -729,15 +724,16 @@ export function buildAppRouter(
     // Key by view so that a recovery page cannot satisfy the destination's page guard.
     function ScreenFrame({ name, Screen }: { name: string; Screen: ComponentType }) {
       // The runtime half of the "every routed view is a page archetype" control: Page
-      // (composed by OverviewPage / DetailPage / HubPage) marks the render; a routed view
-      // that mounted without any archetype in its tree is refused, fail closed. The check
-      // waits `ARCHETYPE_GRACE_MS` so a view whose archetype lands on a follow-up commit —
-      // a lazy inner component resolving, a frame behind one render of state — is not
-      // refused spuriously; see that constant for why the budget is as generous as it is.
+      // (composed by OverviewPage / DetailPage / HubPage) marks the render; in development a
+      // routed view that mounted without any archetype in its tree is refused. A production build
+      // shows it as it is. The access check above does not depend on this. The check waits `ARCHETYPE_GRACE_MS`
+      // so a view whose archetype lands on a follow-up commit — a lazy inner component
+      // resolving, a frame behind one render of state — is not refused spuriously; see that
+      // constant for why the budget is as generous as it is.
       const marked = useRef(false);
       const [unframed, setUnframed] = useState(false);
       useEffect(() => {
-        if (marked.current) {
+        if (!import.meta.env.DEV || marked.current) {
           return;
         }
         const timer = setTimeout(() => {

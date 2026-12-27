@@ -109,8 +109,9 @@ also carries JSDoc, so your editor shows the same guidance inline. **Never deep-
 
 Every routed view **must** render one of the archetypes (`Page`, or `OverviewPage` /
 `DetailPage` / `HubPage` / `DashboardPage` / `FormPage` / `SettingsPage` / `SplitPage` /
-`WorkspacePage`, which compose it) — `buildAppRouter` refuses an unframed view at
-runtime, fail closed (ADR 0059), so every screen keeps the breadcrumb/title/error frame.
+`WorkspacePage`, which compose it) — `buildAppRouter` refuses an unframed view in
+development, and `terp verify --profile full` is red on it (ADR 0059), so every screen keeps
+the breadcrumb/title/error frame. A production build shows such a view as it is.
 
 | Export | Use |
 |---|---|
