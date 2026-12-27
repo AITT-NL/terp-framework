@@ -1,5 +1,5 @@
 import { useNavigate } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { components } from "@terpjs/contract";
 
 import { useHasPermission } from "../Authorized";
@@ -7,22 +7,20 @@ import { rankIn } from "../capabilities";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { DataView, HttpDataViewRepository, useServerDataView } from "../dataview";
 import type { DataViewColumn } from "../dataview";
-import { useErrorMessage } from "../errorMessages";
 import { useFormatDate } from "../format";
 import { Icon } from "../icons";
 import { NoTenantsHere } from "../NoTenantsHere";
-import { Stack } from "../layout";
 import { OverviewPage } from "../OverviewPage";
 import { PageActions } from "../PageActions";
 import { useAuth, useTenant, useTerpClient } from "../TerpProvider";
 import { useToast } from "../toast";
-import { Alert } from "../ui/Alert";
 import { Button } from "../ui/Button";
 import { fillPlaceholders, useStrings } from "../uiText";
 import type { TerpStrings } from "../uiText";
-import { ApiError, unwrap } from "../unwrap";
+import { unwrap } from "../unwrap";
 
 import { adminCrumb, renderAdminCrumb } from "./crumbs";
+import { Question, isOutdated, useProblem, useReason } from "./refusal";
 import { adminRoleLabel, rungsToGive } from "./roles";
 import type { AdminRoleOption } from "./roles";
 import { useAccessLadder } from "./useAccessLadder";
@@ -87,7 +85,7 @@ function Members({ tenant }: { tenant: string }) {
   const strings = useStrings();
   const navigate = useNavigate();
   const toast = useToast();
-  const messageForCode = useErrorMessage();
+  const reason = useReason();
   const me = useAuth().currentUser();
   const manages = useHasPermission("terp.members.manage");
   const serverQuery = useServerDataView({ initialPageSize: 10 });
@@ -96,7 +94,7 @@ function Members({ tenant }: { tenant: string }) {
   const [version, setVersion] = useState(0);
   const [pending, setPending] = useState<Pending | null>(null);
   const [working, setWorking] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
+  const [problem, setProblem] = useProblem();
   const ownRank = me === null ? 0 : rankIn(me, MEMBERS_MODULE);
   const columns = useMemo(
     () => buildColumns(strings, formatDate, rungs),
@@ -120,12 +118,15 @@ function Members({ tenant }: { tenant: string }) {
     [client, version],
   );
 
+  // Each question starts without what was said of the one before it.
+  useEffect(() => setProblem(undefined), [pending]);
+
   async function onConfirm() {
     if (pending === null) return;
     const { member, rank } = pending;
     const params = { path: { member_id: member.id } };
     setWorking(true);
-    setProblem(null);
+    setProblem(undefined);
     try {
       unwrap(
         rank === null
@@ -139,14 +140,13 @@ function Members({ tenant }: { tenant: string }) {
       setPending(null);
       setVersion((v) => v + 1);
     } catch (error) {
-      const said = messageForCode(error) ?? (error instanceof Error ? error.message : strings.requestFailed);
-      if (error instanceof ApiError && error.code === "stale_data") {
-        // Somebody else gave them another role. The question was about the old one.
-        toast.warning(said);
+      if (isOutdated(error)) {
+        // Somebody else gave them another role, or took them out. The question was about the old one.
+        toast.warning(reason(error));
         setPending(null);
         setVersion((v) => v + 1);
       } else {
-        setProblem(said);
+        setProblem(reason(error));
       }
     } finally {
       setWorking(false);
@@ -203,21 +203,17 @@ function Members({ tenant }: { tenant: string }) {
       <ConfirmDialog
         open={pending !== null}
         onOpenChange={(open) => {
-          if (!open) {
-            setPending(null);
-            setProblem(null);
-          }
+          if (!open) setPending(null);
         }}
         onConfirm={() => void onConfirm()}
         title={action}
         description={pending !== null && (
-          <Stack gap={3}>
+          <Question problem={problem}>
             {fillPlaceholders(
               newRole === null ? strings.removeTenantMemberConfirm : strings.changeTenantRoleConfirm,
               { name: nameOf(pending.member), role: newRole ?? "" },
             )}
-            {problem !== null && <Alert tone="danger">{problem}</Alert>}
-          </Stack>
+          </Question>
         )}
         confirmLabel={newRole === null ? action : strings.confirm}
         destructive={newRole === null}

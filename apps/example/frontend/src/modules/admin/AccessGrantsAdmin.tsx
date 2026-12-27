@@ -24,6 +24,7 @@ import { useMemo, useState } from "react";
 import type { FormEvent } from "react";
 
 import type { components, paths } from "../../api/schema";
+import { Refused, useRefusal } from "../../refusal";
 import { ADMIN_PARENTS, renderAdminCrumb } from "./crumbs";
 
 type GrantRead = components["schemas"]["GrantRead"];
@@ -70,6 +71,7 @@ export function AccessGrantsAdmin() {
   const [creating, setCreating] = useState(false);
   const [pendingRevoke, setPendingRevoke] = useState<GrantRead | null>(null);
   const [revoking, setRevoking] = useState(false);
+  const refusal = useRefusal();
 
   const repository = useMemo(
     () =>
@@ -128,6 +130,7 @@ export function AccessGrantsAdmin() {
   async function onConfirmRevoke() {
     if (!pendingRevoke) return;
     setRevoking(true);
+    refusal.forget();
     try {
       unwrap(
         await client.DELETE("/api/v1/access/grants/{grant_id}", {
@@ -137,19 +140,15 @@ export function AccessGrantsAdmin() {
       toast.success(
         text({ id: "admin.grants.toast.revoked", message: "Grant revoked" }),
       );
+      setPendingRevoke(null);
       setVersion((v) => v + 1);
     } catch (error) {
-      toast.warning(
-        error instanceof Error
-          ? error.message
-          : text({
-              id: "admin.grants.toast.revokeFailed",
-              message: "Could not revoke the grant",
-            }),
-      );
+      refusal.refuse(error, text({ id: "admin.grants.toast.revokeFailed", message: "Could not revoke the grant" }), () => {
+        setPendingRevoke(null);
+        setVersion((v) => v + 1);
+      });
     } finally {
       setRevoking(false);
-      setPendingRevoke(null);
     }
   }
 
@@ -226,14 +225,20 @@ export function AccessGrantsAdmin() {
       <ConfirmDialog
         open={pendingRevoke !== null}
         onOpenChange={(open) => {
-          if (!open) setPendingRevoke(null);
+          if (open) return;
+          setPendingRevoke(null);
+          refusal.forget();
         }}
         onConfirm={() => void onConfirmRevoke()}
         title={{ id: "admin.grants.confirm.title", message: "Revoke this grant?" }}
-        description={{
-          id: "admin.grants.confirm.description",
-          message: "The subject loses this permission immediately.",
-        }}
+        description={
+          <Refused why={refusal.why}>
+            <Trans
+              id="admin.grants.confirm.description"
+              message="The subject loses this permission immediately."
+            />
+          </Refused>
+        }
         destructive
         isPending={revoking}
       />
