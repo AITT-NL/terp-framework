@@ -14,6 +14,7 @@ import {
   useSearch,
   type AnyRoute,
   type ErrorComponentProps,
+  type NotFoundRouteProps,
   type RouterHistory,
 } from "@tanstack/react-router";
 import type { ComponentType, ReactNode } from "react";
@@ -28,6 +29,7 @@ import type {
   UiText,
 } from "@terpjs/contract";
 
+import { ArrivalContext, useScreenAt, useTabTitle, type Arrival } from "./arrival";
 import { brandMark } from "./BrandMark";
 import { AppShell } from "./AppShell";
 import { rankIn } from "./capabilities";
@@ -64,7 +66,7 @@ import { useAuth } from "./TerpProvider";
 import { Code } from "./typography";
 import { Button } from "./ui/Button";
 import { UserMenu } from "./UserMenu";
-import { useStrings } from "./uiText";
+import { resolveUiText, useStrings, useUiText } from "./uiText";
 
 /** Default role-name -> minimum rank map (the bundled viewer/editor/admin ladder). */
 export const DEFAULT_ROLE_RANKS: Record<string, number> = {
@@ -419,14 +421,30 @@ function DefaultUnauthorized() {
   return <p>{useStrings().unauthorized}</p>;
 }
 
-/** The page for an address of nothing: a value of another kind (ADR 0277), or a screen that throws `notFound()`. */
+/** The heading of a page that failed. It is the `errorTitle` of a message, without the full stop of a sentence. */
+function useFailedTitle(): string {
+  return useStrings().errorTitle.replace(/[.。]$/, "");
+}
+
+/**
+ * The page for an address of nothing: one that no route has, a value of another kind (ADR 0277), or a
+ * screen that throws `notFound()`.
+ */
 function InvalidAddress() {
   const strings = useStrings();
   return (
-    <Page title={strings.errorTitle}>
+    <Page title={useFailedTitle()}>
       <ErrorState title={strings.errorCodeNotFound} />
     </Page>
   );
+}
+
+/** What the root route shows for an address that no route has: the page the app gave the router, else {@link InvalidAddress}. */
+function NoSuchRoute(props: NotFoundRouteProps) {
+  // No route, so no frame of a routed screen says that this is another page.
+  useScreenAt(useRouterState({ select: (state) => state.location.pathname }));
+  const Missing = useRouter().options.defaultNotFoundComponent;
+  return Missing ? <Missing {...props} /> : <InvalidAddress />;
 }
 
 /**
@@ -452,7 +470,7 @@ function Failure({ error }: { error: unknown }) {
  * screen is replaced, so the menu stays and leads on.
  */
 function ScreenFailed({ error }: { error: unknown }) {
-  return <Page title={useStrings().errorTitle}><Failure error={error} /></Page>;
+  return <Page title={useFailedTitle()}><Failure error={error} /></Page>;
 }
 
 /**
@@ -464,12 +482,24 @@ function InsteadOfScreen(props: ErrorComponentProps) {
   return isNotFound(props.error) ? <InvalidAddress /> : <Failed {...props} />;
 }
 
+/** The name of the app, also when its translation is missing: that may be why the shell failed. */
+function useNameOfFailedApp(app: UiText): string {
+  const resolve = useUiText();
+  try {
+    return resolve(app);
+  } catch {
+    return resolveUiText(app);
+  }
+}
+
 /** What is left when the shell itself fails, framed as the other pages without a shell are. */
-function ShellFailed({ error }: { error: unknown }) {
+function ShellFailed({ error, app }: { error: unknown; app: UiText }) {
+  const title = useFailedTitle();
+  useTabTitle(title, useNameOfFailedApp(app));
   return (
     <main data-terp="login-view">
       <div data-terp="login-card">
-        <h1 data-terp="login-title">{useStrings().errorTitle}</h1>
+        <h1 data-terp="login-title">{title}</h1>
         <Failure error={error} />
       </div>
     </main>
@@ -477,9 +507,9 @@ function ShellFailed({ error }: { error: unknown }) {
 }
 
 /** What the root route shows: the router's page for a failure when the app set its own, else {@link ShellFailed}. */
-function InsteadOfShell(props: ErrorComponentProps) {
+function InsteadOfShell({ app, ...props }: ErrorComponentProps & { app: UiText }) {
   const Failed = useRouter().options.defaultErrorComponent;
-  return Failed && Failed !== ScreenFailed ? <Failed {...props} /> : <ShellFailed {...props} />;
+  return Failed && Failed !== ScreenFailed ? <Failed {...props} /> : <ShellFailed {...props} app={app} />;
 }
 
 /**
@@ -617,6 +647,10 @@ export function buildAppRouter(
     // for the shell's lifetime, so a page mounted by the next navigation still finds it. Each
     // routed view binds it to its own path (RouteComponent), never to this location.
     const trailLabels = useRef(new Map<string, string>()).current;
+    // Signing out takes the shell away, so the next person starts at a first page again.
+    const place = useRef<Arrival["place"]>({ path: null, isNew: false, hasShown: false }).current;
+    const app = useUiText()(options.title);
+    const arrival = useMemo(() => ({ app, place }), [app, place]);
     return (
       // Publish the router's Link so every layout component that renders an in-app link
       // (Breadcrumbs, HubCard) navigates client-side by default. Forgetting `renderLink`
@@ -683,7 +717,9 @@ export function buildAppRouter(
         )}
       >
         <VisibleNavContext.Provider value={nav}>
-          <Outlet />
+          <ArrivalContext.Provider value={arrival}>
+            <Outlet />
+          </ArrivalContext.Provider>
         </VisibleNavContext.Provider>
       </AppShell>
       </ParamContext.Provider>
@@ -692,7 +728,11 @@ export function buildAppRouter(
     );
   }
 
-  const rootRoute = createRootRoute({ component: Shell, errorComponent: InsteadOfShell });
+  const rootRoute = createRootRoute({
+    component: Shell,
+    errorComponent: (props) => <InsteadOfShell {...props} app={options.title} />,
+    notFoundComponent: NoSuchRoute,
+  });
 
   function guardedRoute(
     path: string,
@@ -712,6 +752,7 @@ export function buildAppRouter(
       const trailLabels = useContext(TrailLabelsContext);
       const match = useMatch({ strict: false });
       const { pathname: ownPath, params } = match;
+      useScreenAt(ownPath);
       const memory = useMemo(
         () => (trailLabels === null ? null : trailMemory(trailLabels, ownPath)),
         [trailLabels, ownPath],

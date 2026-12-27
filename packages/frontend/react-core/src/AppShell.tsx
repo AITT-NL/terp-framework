@@ -349,7 +349,10 @@ export function AppShell({
     }
     drawerCloseRef.current?.focus();
     return () => {
-      window.setTimeout(() => toggleRef.current?.focus(), 0);
+      // At once: what opens next, such as a dialog, then gives the focus back to this button and not
+      // to a menu that is gone. Unless something took it already.
+      const active = document.activeElement;
+      if (active === null || active === document.body) toggleRef.current?.focus({ preventScroll: true });
     };
   }, [isMobile, drawerOpen]);
 

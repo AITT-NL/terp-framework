@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Fragment, useContext, useEffect, useMemo, useRef, useState } from "react";
 
+import { usePageArrival } from "./arrival";
 import { Breadcrumbs } from "./Breadcrumbs";
 import type { BreadcrumbItem, RenderBreadcrumbLink } from "./Breadcrumbs";
 import { ErrorState } from "./ErrorState";
@@ -179,6 +180,7 @@ export function Page({
   const slotOwner = useContext(LayoutSlotContext);
   const articleRef = useRef<HTMLElement>(null);
   const [slotViolation, setSlotViolation] = useState<string | null>(null);
+  usePageArrival(articleRef, title === null ? "" : resolve(title));
   const showsBody = (error === null || error === undefined) && !isLoading;
   useEffect(() => {
     if (contract === null || !showsBody) {
