@@ -5917,7 +5917,8 @@ form > [data-terp="page-actions"] {
    sheet whatever layer they sit in, so terp.base is enough to replace the UA
    dialog's border, padding, background and colour. */
 [data-terp="dialog"] {
-  width: 100%;
+  /* On a phone it keeps the page's own gutter beside it, as the toasts do. */
+  width: calc(100% - 2 * var(--space-4));
   max-width: 26rem;
   padding: 0;
   border: var(--border-width-thin) solid var(--color-border-default);
@@ -5929,7 +5930,12 @@ form > [data-terp="page-actions"] {
 [data-terp="dialog-body"] {
   display: grid;
   gap: var(--space-3);
-  padding: var(--space-6);
+  /* The second is the smaller one only for large text on a phone, which needs the room. */
+  padding: min(var(--space-6), 7.5vw);
+  /* A long name without a space would push the buttons out of the dialog. Not "anywhere": that
+     also breaks the word of a button or a table cell that an app puts in here. */
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: break-word;
 }
 [data-terp="dialog-title"] {
   margin: 0;
@@ -5946,6 +5952,7 @@ form > [data-terp="page-actions"] {
 }
 [data-terp="dialog-actions"] {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--space-2);
   margin-block-start: var(--space-2);

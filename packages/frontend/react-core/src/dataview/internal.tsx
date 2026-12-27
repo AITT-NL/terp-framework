@@ -282,12 +282,16 @@ export function DataViewMenu({
   align?: "start" | "end";
   /** Open on mount — threaded to `Menu`, which has carried this since the overlays moved. */
   defaultOpen?: boolean;
-  /** Panel content; render-prop so items can close the menu after acting. */
+  /**
+   * Panel content; render-prop so items can close the menu after acting. Closing gives the focus
+   * to the trigger: the item goes with the menu, and a dialog it opens would find nothing to
+   * give the focus back to.
+   */
   children: (close: () => void) => ReactNode;
 }) {
   return (
     <Menu trigger={trigger} triggerLabel={triggerLabel} align={align} defaultOpen={defaultOpen}>
-      {({ close }) => children(() => close(false))}
+      {({ close }) => children(() => close(true))}
     </Menu>
   );
 }
