@@ -49,7 +49,7 @@ const views: Record<string, ComponentType> = {
 const paths: Record<string, string> = { Home: "/", Orders: "/orders", Chart: "/chart", Gone: "/gone", Bare: "/bare", Slow: "/slow" };
 const manifest: ModuleManifest = {
   name: "desk",
-  routes: Object.entries(paths).map(([view, path]) => ({ path, view })),
+  routes: [...Object.entries(paths).map(([view, path]) => ({ path, view })), { path: "/closed", view: "Home", role: "admin" }],
   nav: Object.entries(paths).map(([label, to]) => ({ label, to })),
 };
 
@@ -171,6 +171,12 @@ describe("a screen that fails", () => {
     expect(heard).toHaveBeenCalledOnce();
   });
 
+  it("keeps the menu when the app's own page for who has no access fails", async () => {
+    open("/closed", { unauthorized: Orders });
+    expect(await screen.findByRole("alert")).toHaveTextContent("This page could not be shown.");
+    expect(menu().getByRole("link", { name: "Home" })).toBeInTheDocument();
+  });
+
   it("says so without a menu when the menu itself is what fails, once", async () => {
     function Bell(): never {
       drawn();
@@ -178,6 +184,7 @@ describe("a screen that fails", () => {
     }
     open("/", { headerActions: <Bell /> });
     expect(await screen.findByRole("alert")).toHaveTextContent("This page could not be shown.");
+    expect(within(screen.getByRole("main")).getByRole("heading", { level: 1 })).toHaveTextContent("Something went wrong.");
     expect(screen.getByRole("button", { name: "Reload the page" })).toBeInTheDocument();
     expect(document.body).not.toHaveTextContent(SECRET);
     const times = drawn.mock.calls.length;
@@ -185,6 +192,13 @@ describe("a screen that fails", () => {
       await new Promise((turn) => setTimeout(turn, 0));
     });
     expect(drawn).toHaveBeenCalledTimes(times);
+  });
+
+  it("is the app's own page too when the menu itself is what fails", async () => {
+    const heard = vi.fn();
+    open("/", { headerActions: <Orders />, own: { defaultErrorComponent: () => <p>call the desk</p>, defaultOnCatch: heard } });
+    await waitFor(() => expect(heard).toHaveBeenCalledOnce());
+    expect(document.body).toHaveTextContent(/^call the desk$/);
   });
 });
 

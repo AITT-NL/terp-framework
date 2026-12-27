@@ -430,22 +430,29 @@ function InvalidAddress() {
 }
 
 /**
- * What stands in the place of a screen that failed: it threw, or a part of it could not be loaded.
- * Only the screen is replaced, so the menu stays and leads on. When the shell itself fails, this is
- * all there is. React has already written the error to the console, and only development shows it.
+ * What a person is told of a failure, and the one thing to do about it. React has already written the
+ * error itself to the console, and only development shows it here.
  */
-function ScreenFailed({ error }: { error: unknown }) {
+function Failure({ error }: { error: unknown }) {
   const strings = useStrings();
   return (
-    <Page title={strings.errorTitle}>
+    <>
       <ErrorState
         title={strings.pageFailedTitle}
         description={strings.pageFailedDescription}
         action={<Button onClick={() => window.location.reload()}>{strings.reloadPage}</Button>}
       />
       {import.meta.env.DEV && <Code block>{describeError(error) ?? String(error)}</Code>}
-    </Page>
+    </>
   );
+}
+
+/**
+ * What stands in the place of a screen that threw, or a part of which could not be loaded. Only the
+ * screen is replaced, so the menu stays and leads on.
+ */
+function ScreenFailed({ error }: { error: unknown }) {
+  return <Page title={useStrings().errorTitle}><Failure error={error} /></Page>;
 }
 
 /**
@@ -455,6 +462,24 @@ function ScreenFailed({ error }: { error: unknown }) {
 function InsteadOfScreen(props: ErrorComponentProps) {
   const Failed = useRouter().options.defaultErrorComponent ?? ScreenFailed;
   return isNotFound(props.error) ? <InvalidAddress /> : <Failed {...props} />;
+}
+
+/** What is left when the shell itself fails, framed as the other pages without a shell are. */
+function ShellFailed({ error }: { error: unknown }) {
+  return (
+    <main data-terp="login-view">
+      <div data-terp="login-card">
+        <h1 data-terp="login-title">{useStrings().errorTitle}</h1>
+        <Failure error={error} />
+      </div>
+    </main>
+  );
+}
+
+/** What the root route shows: the router's page for a failure when the app set its own, else {@link ShellFailed}. */
+function InsteadOfShell(props: ErrorComponentProps) {
+  const Failed = useRouter().options.defaultErrorComponent;
+  return Failed && Failed !== ScreenFailed ? <Failed {...props} /> : <ShellFailed {...props} />;
 }
 
 /**
@@ -667,7 +692,7 @@ export function buildAppRouter(
     );
   }
 
-  const rootRoute = createRootRoute({ component: Shell });
+  const rootRoute = createRootRoute({ component: Shell, errorComponent: InsteadOfShell });
 
   function guardedRoute(
     path: string,
