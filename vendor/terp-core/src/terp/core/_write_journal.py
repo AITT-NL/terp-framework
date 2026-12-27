@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 from contextlib import ExitStack
+from contextvars import copy_context
 from dataclasses import dataclass, field
+from functools import partial
 from typing import Any, Callable
 from weakref import WeakKeyDictionary
 
@@ -170,16 +172,15 @@ class WriteJournal:
             if not journals:
                 del session.info[self]
 
+    # Both run when the transaction ends, which can be after the caller has left its context.
+    # Which tenant is current can decide where the bytes of a file are.
     def on_rollback(self, session: Session, cleanup: Callable[[], None]) -> None:
-        self._journal(session).rollback.callback(cleanup)
+        self._journal(session).rollback.callback(copy_context().run, cleanup)
 
     def before_commit(self, session: Session, effect: Callable[[], None]) -> None:
-        if not isinstance(session, Session):
-            effect()  # A test double has no commit to wait for.
-            return
         if session.get_transaction() is None:
-            raise RuntimeError("before_write_commit belongs inside a write, for example in _after_write")
-        self._journal(session).effects.append(effect)
+            session.begin()  # A write whose row was in hand has read nothing yet.
+        self._journal(session).effects.append(partial(copy_context().run, effect))
 
     def holds_writes(self, session: Session) -> bool:
         """Whether the open transaction has a write that can still be rolled back."""

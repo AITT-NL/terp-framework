@@ -127,9 +127,20 @@ class CommitValidation(WriteJournal):
         if validate:
             self._check(journal)
             journal.validating = True
-        # Nothing refuses the rows any more, and an effect that fails still undoes them.
-        for effect in journal.effects:
-            effect()
+        if journal.effects:
+            self._settle(session)
+            for effect in journal.effects:
+                effect()
+
+    @staticmethod
+    def _settle(session: Session) -> None:
+        """Have the database refuse now what it would refuse later, while no effect has run yet."""
+        for _ in range(100):  # As often as SQLAlchemy lets a flush listener stage more rows.
+            if not (session.new or session.dirty or session.deleted):
+                break
+            session.flush()
+        if session.get_bind().dialect.name == "postgresql":
+            session.connection().exec_driver_sql("SET CONSTRAINTS ALL IMMEDIATE")
 
     @staticmethod
     def _authorize(session: Session, journal: _TransactionWrites) -> None:

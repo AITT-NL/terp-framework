@@ -26,7 +26,7 @@ from terp.core._internal.engine import (
     maintenance_engine,
 )
 from terp.core._internal.session_guard import (
-    WriteGuardedSession, _write_session,
+    WriteGuardedSession, _write_depth, _write_session,
     enter_write_unit as _enter_write_unit, forbid_session_writes as _forbid_session_writes,
 )
 
@@ -108,13 +108,22 @@ def before_write_commit(session: Session, effect: Callable[[], None]) -> None:
     """Have an effect outside the database wait until its write is about to commit.
 
     For an effect that cannot be taken back, such as deleting the bytes of a file with its row.
-    Call it inside the write, for example in ``_after_write``. The effect runs as the last step
-    before the commit: the database has accepted the rows by then, and every check has passed.
-    A write that is undone before that never has it, and neither has a savepoint that is rolled back.
+    Call it inside the write, for example in ``_after_write``. The effect runs in the context of
+    this call, as the last step before the commit: the database has accepted the rows by then, and
+    every check of the framework has passed. A write that is undone before that never has it, and
+    neither has a savepoint that is rolled back.
 
-    An effect that raises undoes the whole transaction, so the work can be tried again. The effect
-    can then run twice and must be idempotent. It must not use the session.
+    An effect that raises refuses the commit, so the whole unit is undone and can be tried again.
+    The effect can then run twice and must be idempotent. It must not use the session, nor wait for
+    a lock of the same database: the transaction still holds its own. Two things can still refuse
+    after it: a ``before_commit`` listener of the app itself, and the commit, for example when the
+    connection breaks or when SQLite checks a deferred foreign key.
     """
+    if not isinstance(session, Session):
+        effect()  # A test double has no commit to wait for.
+        return
+    if _write_depth.get() == 0:
+        raise RuntimeError("before_write_commit belongs inside a write, for example in _after_write")
     commit_validation.before_commit(session, effect)
 
 

@@ -321,6 +321,9 @@ jobs:
           tests/architecture/test_late_refusals.py
           tests/architecture/test_files.py::test_a_filename_the_server_cannot_keep_is_refused_and_leaves_no_file
           tests/architecture/test_files.py::test_a_job_keeps_the_bytes_of_the_files_it_committed_and_no_others
+          tests/architecture/test_files.py::test_a_removed_file_loses_its_bytes_only_with_its_row
+          tests/architecture/test_files.py::test_a_file_renamed_at_the_same_moment_keeps_its_bytes
+          tests/architecture/test_before_write_commit.py
           tests/architecture/test_declared_archive.py
           tests/architecture/test_declared_calculations.py
           tests/architecture/test_declared_rounding.py
