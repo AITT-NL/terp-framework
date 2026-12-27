@@ -47,6 +47,7 @@ export interface DataViewRepository<T> {
   capabilities: {
     /** true → manual sorting/filtering/pagination; the repo does the work per query. */
     serverSide: boolean;
+    /** Whether the list has a search box. Without one it forgets a search the view had saved. */
     search: boolean;
     /** Supports the "search everything" broadened toggle. */
     searchScope: boolean;

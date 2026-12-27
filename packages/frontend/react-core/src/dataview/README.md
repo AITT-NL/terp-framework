@@ -125,6 +125,11 @@ function InvoicesPage() {
 on the server. When the request does not pass `sort` on, write `sort: false`. Without it every
 header is a button that turns an arrow and moves no row.
 
+With `search: false`, leave `search` out of the request, as above. A link can still hold one
+(`?q=...`), and a request that passes it on searches a list where nobody can see or clear it.
+Pass it on only when the page has a search field of its own: bind that to `serverQuery.search`
+and `serverQuery.onSearchChange`.
+
 ## The repository interfaces
 
 ### `DataViewRepository<T>` (data access)
@@ -134,7 +139,7 @@ header is a button that turns an arrow and moves no row.
 | `query(q, signal?)` | Return one `{ rows, totalCount }` page for a `DataViewQuery` (pagination, sorting, filters, search, searchBroadened). |
 | `getRowId(row)` | Stable row identity — selection/expansion survive re-sorts and refetches. |
 | `capabilities.serverSide` | `true` → the repo does sorting/filtering/paging per query; `false` → it owns a full client-side data set. |
-| `capabilities.search` | Whether the toolbar search box renders. |
+| `capabilities.search` | Whether the toolbar search box renders. Without it a list forgets a search the view had saved. |
 | `capabilities.searchScope` | Whether the broadened "search everything" toggle is supported. |
 | `capabilities.sort?` | The ids of the columns that can be sorted, or `false` for none. Only their headers are sort buttons. Left out, every header is one unless its column has `enableSorting: false`. |
 | `getFacetedValues?(columnId)` | Optional: distinct values of a column (client-side facets). |

@@ -183,6 +183,7 @@ function DataViewInner<T>(props: DataViewProps<T>) {
     viewStateRepository: props.viewStateRepository,
     serverSide,
     sort: props.repository.capabilities.sort,
+    searchBox: props.repository.capabilities.search,
     initialPageSize,
     controlledQuery: props.serverQuery,
   });
