@@ -139,7 +139,7 @@ def hand_pin_recipe(
         f"     (the {target} notes; the copy installed here ends at {current}).",
         f"  2. Pin every terp-* dependency to =={target} in pyproject.toml",
         "     (including the dev group — a forgotten pin is a mixed install).",
-        f"  3. Pin every @terpjs/* package to ^{target} in EVERY manifest that",
+        f"  3. Pin every @terpjs/* package to {target} in EVERY manifest that",
         "     declares one — frontend/package.json AND conformance/package.json",
         "     (a recipe that names only one is how the other goes stale).",
         "  4. uv sync --refresh && npm --prefix frontend install",

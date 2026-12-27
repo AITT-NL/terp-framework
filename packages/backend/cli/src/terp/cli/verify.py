@@ -1168,6 +1168,9 @@ def _legacy_scope_problems(project_root: pathlib.Path) -> list[str]:
 def _frontend_lockstep_problems(project_root: pathlib.Path, platform: str) -> list[str]:
     """Every ``@terpjs/*`` declaration or installation not at *platform*."""
     problems: list[str] = []
+    # An app from before the template pinned these exactly still declares a caret. It is
+    # accepted while the installed release is the platform's; once npm has taken a later
+    # patch through it, only the exact version brings the two halves together again.
     accepted = {f"^{platform}", platform}
     for manifest in _terp_frontend_manifests(project_root):
         rel = manifest.relative_to(project_root).as_posix()
@@ -1178,7 +1181,7 @@ def _frontend_lockstep_problems(project_root: pathlib.Path, platform: str) -> li
                     continue
                 if declared not in accepted:
                     problems.append(
-                        f"{rel}: {name} is declared at {declared!r} — pin ^{platform}"
+                        f"{rel}: {name} is declared at {declared!r} — pin {platform}"
                     )
                 installed_manifest = (
                     manifest.parent / "node_modules" / name / "package.json"
@@ -1188,10 +1191,13 @@ def _frontend_lockstep_problems(project_root: pathlib.Path, platform: str) -> li
                         installed_manifest.read_text(encoding="utf-8")
                     ).get("version")
                     if installed != platform:
-                        problems.append(
-                            f"{rel}: {name} is installed at {installed} — refresh "
-                            "node_modules after repinning (npm install)"
+                        fix = (
+                            f"pin {platform}, without the ^ that let npm take another "
+                            "release, then npm install"
+                            if declared.startswith("^")
+                            else "refresh node_modules after repinning (npm install)"
                         )
+                        problems.append(f"{rel}: {name} is installed at {installed} — {fix}")
     return problems
 
 
@@ -1332,7 +1338,7 @@ def _run_platform_install(project_root: pathlib.Path) -> tuple[int, str]:
             "installs them dies before it verifies anything. The lockstep scan below "
             "cannot see them: it keys on @terpjs/*, so a manifest declaring only "
             "legacy names looks like it declares no Terp dependency at all.\n"
-            f"  Fix: rename each to its @terpjs/* spelling pinned at ^{platform}, "
+            f"  Fix: rename each to its @terpjs/* spelling pinned at {platform}, "
             "then reinstall the node_modules of that manifest."
         )
     backend_problems = _backend_pin_problems(project_root, platform)
@@ -1358,7 +1364,7 @@ def _run_platform_install(project_root: pathlib.Path) -> tuple[int, str]:
             + "Terp releases backend and frontend packages from one tag; a "
             "@terpjs/* package left behind is a mixed install by another route, "
             "and it fails in whatever way the skipped release changed.\n"
-            f"  Fix: pin every @terpjs/* package to ^{platform} in every manifest "
+            f"  Fix: pin every @terpjs/* package to {platform} in every manifest "
             "that declares one, then reinstall that manifest's node_modules."
         )
     manifest_count = len(_terp_frontend_manifests(project_root))

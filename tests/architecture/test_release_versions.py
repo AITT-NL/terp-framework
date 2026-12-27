@@ -154,12 +154,15 @@ def test_frontend_internal_dependencies_are_lockstep_ranged(path: pathlib.Path) 
 @pytest.mark.parametrize(
     "path", _TEMPLATE_FRONTEND_MANIFESTS, ids=lambda p: p.parent.name
 )
-def test_template_frontend_dependencies_are_lockstep_ranged(path: pathlib.Path) -> None:
+def test_template_frontend_dependencies_are_lockstep_pinned(path: pathlib.Path) -> None:
+    """Exact, as the backend's are. The template's first ``npm install`` has no lock to hold
+    it, so with ``^0.55.0`` an app created after 0.55.1 came out got that frontend on a
+    0.55.0 backend, and its first ``platform-install`` was red."""
     text = path.read_text(encoding="utf-8")
     for name in _FRONTEND_INTERNAL:
         match = re.search(rf'"{re.escape(name)}": "([^"]+)"', text)
         if match:
-            assert match.group(1) == f"^{_RELEASE_VERSION}"
+            assert match.group(1) == _RELEASE_VERSION
 
 
 def test_every_template_manifest_is_covered() -> None:

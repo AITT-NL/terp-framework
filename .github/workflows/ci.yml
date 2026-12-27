@@ -1212,7 +1212,7 @@ jobs:
           # the frontend build above: platform-install reads both manifests' installed copies.
           (cd conformance && npm install /tmp/terp-npm/terpjs-conformance-*.tgz)
           # Installing a tarball writes a `file:` spec into the manifest, and platform-install
-          # holds every @terpjs/* declaration to `^<platform>`. Put back the `^<version>` the
+          # holds every @terpjs/* declaration to `<platform>`. Put back the `<version>` the
           # template declares, the version each tarball carries, so the check judges the
           # app's own pins; node_modules keeps this commit's packed packages, which
           # platform-install still holds to that same version.
@@ -1227,11 +1227,11 @@ jobs:
                   for name, declared in (data.get(key) or {}).items():
                       packed = re.fullmatch(r"file:.*-(\d+\.\d+\.\d+[^/]*)\.tgz", declared)
                       if name.startswith("@terpjs/") and packed:
-                          data[key][name] = f"^{packed.group(1)}"
+                          data[key][name] = packed.group(1)
               manifest.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
           PINS
           # ...and bring each lock to the manifest it now answers, as an app commits the pair:
-          # its root entry back to `^<version>`, every package still the packed one (already
+          # its root entry back to `<version>`, every package still the packed one (already
           # locked at that version), node_modules untouched. Offline, so nothing is resolved
           # from the index. The `locks` check in the profile below then judges the app's own
           # lock and manifest with the tool the image installs with, not the tarball paths
