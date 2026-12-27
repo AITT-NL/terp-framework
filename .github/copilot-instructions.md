@@ -23,7 +23,7 @@ Get it right the first time. Git history keeps the original text, the commit lis
 shows the original subject, and a name that reaches a published package cannot be
 edited out of it -- only the whole release can be withdrawn.
 
-Four places it actually gets in: CHANGELOG narrative intros, ADR Context
+Four places it actually gets in: release note (`changelog.d/`) narrative intros, ADR Context
 sections, commit subjects and bodies, and test docstrings quoting a real example.
 Invent a neutral example instead (`SOME_API_BASE_URL`). If the point cannot be
 made without naming someone, it is not general enough for a platform repository.
@@ -114,6 +114,9 @@ than one program reads live in `packages/spec/` (ADR 0235): a package of their o
 (`terp-spec` / `@terpjs/spec`, own `VERSION`, released by a `spec-vX.Y.Z` tag), with no
 `terp` import and no dependency, consumed as a package, never a repo-relative path
 (ADR 0082). A contract and its framework reader land in one pull request.
+A change that a user of Terp may notice brings its release note as a file,
+`changelog.d/<short-name>.<type>.md` ([how](../changelog.d/README.md)). Never write in
+`CHANGELOG.md` or its two copies: a release fills them (ADR 0286).
 Run the gate with `uv run coverage run -m pytest -n auto`, then `uv run coverage
 combine`, then `uv run coverage report` — all three, since the 100% bar is a
 separate control and a plain `pytest` run passes without it, and the report reads
