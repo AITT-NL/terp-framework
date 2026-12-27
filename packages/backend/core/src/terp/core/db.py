@@ -95,9 +95,12 @@ def on_write_rollback(session: Session, cleanup: Callable[[], None]) -> None:
     """Compensate an external effect if a staged service write is rolled back.
 
     Call after a successful service write. A standalone write already committed.
+    A job and a lease recovery open their unit without naming a session. There the
+    cleanup follows the transaction of *session*, if it holds a write not committed yet.
     The callback must be idempotent and handle its own cleanup errors.
     """
-    if _write_session.get() is session:
+    owner = _write_session.get()
+    if owner is session or (owner is None and commit_validation.holds_writes(session)):
         commit_validation.on_rollback(session, cleanup)
 
 

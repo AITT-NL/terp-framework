@@ -171,6 +171,12 @@ class WriteJournal:
     def on_rollback(self, session: Session, cleanup: Callable[[], None]) -> None:
         self._journal(session).rollback.callback(cleanup)
 
+    def holds_writes(self, session: Session) -> bool:
+        """Whether the open transaction has a write that can still be rolled back."""
+        return isinstance(session, Session) and any(
+            journal.changes for journal in session.info.get(self, {}).values()
+        )
+
     def _journal(self, session: Session, tx: SessionTransaction | None = None) -> _TransactionWrites:
         tx = tx or session.get_nested_transaction() or session.get_transaction()
         assert tx is not None
