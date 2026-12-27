@@ -3,7 +3,7 @@ import type { ComponentType } from "react";
 import { RouterProvider } from "@tanstack/react-router";
 import {
   Alert, Button, Combobox, DetailPage, Field, FormPage, HubCard, HubPage, Input, Link, OverviewPage, Page, RadioGroup, RequireAuth, Stack, Tabs,
-  TerpProvider, Text, ToastProvider, buildAppRouter, useCreateDraft, useRouteParam, useTerpNavigate,
+  TerpProvider, Text, Textarea, ToastProvider, buildAppRouter, useCreateDraft, useRouteParam, useTerpNavigate,
 } from "@terpjs/react-core";
 
 /**
@@ -28,10 +28,12 @@ function useOrder(index: number, round: number): string | null {
 
 const parts = ["Customer", "Reference", "Street", "Number", "Postcode", "City", "Country", "Telephone", "Packing", "Weight", "Remark"];
 const ways = ["Pick up", "Bring"].map((label) => ({ value: label, label }));
+const shelves = Array.from({ length: 40 }, (_, index) => ({ value: `${index}`, label: `Shelf ${index + 1}` }));
 
 /**
- * A form that is longer than the screen. `window.answer("Street")` refuses what is saved because of
- * that field, and any other reason stands above the form.
+ * A form that is longer than the screen, and so is each of its last two fields.
+ * `window.answer("Street")` refuses what is saved because of that field, and any other reason
+ * stands above the form.
  */
 function NewOrder() {
   const { draft, setDraft, unsaved, submitting, submit } = useCreateDraft<Record<string, string>>({});
@@ -55,6 +57,8 @@ function NewOrder() {
         ))}
         <Field label="Shop" error={errorOf("Shop")}><Combobox options={ways} /></Field>
         <RadioGroup label="Delivery" options={ways} error={errorOf("Delivery")} />
+        <RadioGroup label="Place" options={shelves} error={errorOf("Place")} />
+        <Field label="Notes" error={errorOf("Notes")}><Textarea rows={50} /></Field>
       </Stack>
     </FormPage>
   );

@@ -603,6 +603,14 @@ const isShown = (page: import("@playwright/test").Page, name: string) =>
     });
   }, name);
 
+/** Scroll until the input of a field is just in sight, and its label (or its error) is not. */
+const hideEdge = (page: import("@playwright/test").Page, name: string, edge: "label" | "error") =>
+  page.getByLabel(name).evaluate((input, hidden) => {
+    const { top, bottom } = input.getBoundingClientRect();
+    const header = document.querySelector('[data-terp="appshell-header"]')?.getBoundingClientRect().bottom ?? 0;
+    window.scrollBy(0, hidden === "label" ? top - header - 2 : bottom - window.innerHeight + 2);
+  }, edge);
+
 for (const { name, width, height } of [{ name: "a wide screen", width: 1280, height: 600 }, { name: "a phone", width: 390, height: 664 }]) {
   test(`a refused save has the focus on the field with the error, and shows it: ${name}`, async ({ page }) => {
     await page.setViewportSize({ width, height });
@@ -618,15 +626,24 @@ for (const { name, width, height } of [{ name: "a wide screen", width: 1280, hei
     await expect(page.getByLabel("Remark")).toBeFocused();
     expect(await isShown(page, "Remark is not right.")).toEqual([true, true]);
 
-    // From the bottom of the form to its top, where the header of the app stays in place.
+    // From the bottom of the form to its top.
     await page.keyboard.press("Enter");
     await expect(save).toBeDisabled();
+    await answer(page, "Customer");
+    await expect(page.getByLabel("Customer")).toBeFocused();
+    expect(await isShown(page, "Customer is not right.")).toEqual([true, true]);
+
+    // An input in sight is not enough: its label is under the header, or its error below the screen.
+    await page.keyboard.press("Enter");
+    await expect(save).toBeDisabled();
+    await hideEdge(page, "Reference", "label");
     await answer(page, "Reference");
     await expect(page.getByLabel("Reference")).toBeFocused();
     expect(await isShown(page, "Reference is not right.")).toEqual([true, true]);
 
     await page.keyboard.press("Enter");
     await expect(save).toBeDisabled();
+    await hideEdge(page, "Shop", "error");
     await answer(page, "Shop");
     await expect(page.getByLabel("Shop")).toBeFocused();
     expect(await isShown(page, "Shop is not right.")).toEqual([true, true]);
@@ -635,6 +652,42 @@ for (const { name, width, height } of [{ name: "a wide screen", width: 1280, hei
     await answer(page, "Delivery");
     await expect(page.getByLabel("Pick up")).toBeFocused();
     expect(await isShown(page, "Delivery is not right.")).toEqual([true, true]);
+
+    // A field that is higher than the screen: what it asks, and what has the focus.
+    for (const { name, control } of [{ name: "Place", control: "Shelf 1" }, { name: "Notes", control: "Notes" }]) {
+      await save.click();
+      await expect(save).toBeDisabled();
+      await answer(page, name);
+      const field = page.getByLabel(control, { exact: true });
+      await expect(field).toBeFocused();
+      expect((await isShown(page, `${name} is not right.`))[0]).toBe(true);
+      await expect(field).toBeInViewport();
+    }
+    await page.getByLabel("Shelf 30").check();
+    await save.click();
+    await expect(save).toBeDisabled();
+    await answer(page, "Place");
+    await expect(page.getByLabel("Shelf 30")).toBeFocused();
+    await expect(page.getByLabel("Shelf 30")).toBeInViewport();
+  });
+}
+
+for (const refusal of [undefined, "It is Sunday."]) {
+  test(`somebody who scrolls while it saves stays there: ${refusal ?? "saved"}`, async ({ page }) => {
+    await page.goto("/?app");
+    await inMenu(page, "New order").click();
+    const save = page.getByRole("button", { name: "Save" });
+    await save.click();
+    await expect(save).toBeDisabled();
+    const place = () => page.evaluate(() => window.scrollY);
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    const before = await place();
+    expect(before).toBeGreaterThan(500);
+    await answer(page, refusal);
+    await expect(save).toBeEnabled();
+    await expect(save).toBeFocused();
+    // The alert above the form makes the page longer, and the browser may keep the text in its place.
+    expect(await place()).toBeGreaterThanOrEqual(before);
   });
 }
 
