@@ -60,6 +60,7 @@ from terp.cli.dependency_scan import dependency_checks
 from terp.cli.npm_tree import argv_workspace as _npm_workspace
 from terp.cli.npm_tree import node_modules_problem as _node_modules_problem
 from terp.cli.rule_inspection import one_inspection
+from terp.cli.upgrade_recipes import npm_install_advice
 from terp.cli.verify_options import APP_CHECK_TABLE, declaration_error, project_manifest, verify_options
 from terp.cli.verify_order import run_in_lines, say
 
@@ -1168,9 +1169,6 @@ def _legacy_scope_problems(project_root: pathlib.Path) -> list[str]:
 def _frontend_lockstep_problems(project_root: pathlib.Path, platform: str) -> list[str]:
     """Every ``@terpjs/*`` declaration or installation not at *platform*."""
     problems: list[str] = []
-    # An app from before the template pinned these exactly still declares a caret. It is
-    # accepted while the installed release is the platform's; once npm has taken a later
-    # patch through it, only the exact version brings the two halves together again.
     accepted = {f"^{platform}", platform}
     for manifest in _terp_frontend_manifests(project_root):
         rel = manifest.relative_to(project_root).as_posix()
@@ -1191,13 +1189,8 @@ def _frontend_lockstep_problems(project_root: pathlib.Path, platform: str) -> li
                         installed_manifest.read_text(encoding="utf-8")
                     ).get("version")
                     if installed != platform:
-                        fix = (
-                            f"pin {platform}, without the ^ that let npm take another "
-                            "release, then npm install"
-                            if declared.startswith("^")
-                            else "refresh node_modules after repinning (npm install)"
-                        )
-                        problems.append(f"{rel}: {name} is installed at {installed} — {fix}")
+                        advice = npm_install_advice(declared, platform)
+                        problems.append(f"{rel}: {name} is installed at {installed} — {advice}")
     return problems
 
 

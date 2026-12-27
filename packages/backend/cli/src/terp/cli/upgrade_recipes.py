@@ -154,4 +154,23 @@ def hand_pin_recipe(
     ]
 
 
-__all__ = ["hand_pin_recipe", "render_step", "rerender_recipe", "suite_install"]
+def npm_install_advice(declared: str, target: str) -> str:
+    """How to bring an installed ``@terpjs/*`` package back to *target*.
+
+    An app from before the template pinned these exactly still declares a caret, and
+    ``platform-install`` accepts it while the installed release is the platform's. Once npm
+    has taken a later patch through it, installing again takes that patch again; only the
+    exact version brings the two halves together.
+    """
+    if declared.startswith("^"):
+        return f"pin {target}, without the ^ that let npm take another release, then npm install"
+    return "refresh node_modules after repinning (npm install)"
+
+
+__all__ = [
+    "hand_pin_recipe",
+    "npm_install_advice",
+    "render_step",
+    "rerender_recipe",
+    "suite_install",
+]
