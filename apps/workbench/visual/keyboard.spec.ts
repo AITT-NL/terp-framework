@@ -589,3 +589,146 @@ test("the menu of a phone gives the focus to the page that was chosen, else to i
   await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
   await expect(page.getByRole("heading", { level: 1, name: "Orders" })).toBeFocused();
 });
+
+// A refused save and the focus, on the long form of `?app`. jsdom holds the rules (react-core's
+// Form.test.tsx). Only a browser takes the focus from a button that is switched off, and scrolls.
+const isShown = (page: import("@playwright/test").Page, name: string) =>
+  page.evaluate((said) => {
+    // Its label and its error, and nothing on top of them: not the header, not an opened list.
+    const box = [...document.querySelectorAll('[data-terp="field"], [data-terp="radio-group"]')]
+      .find((one) => one.textContent?.includes(said));
+    return [...(box?.querySelectorAll('[data-terp="field-label-text"], legend, [role="alert"]') ?? [])].map((text) => {
+      const { left, top, height } = text.getBoundingClientRect();
+      return text.contains(document.elementFromPoint(left + 4, top + height / 2));
+    });
+  }, name);
+
+/** Scroll until the input of a field is just in sight, and its label (or its error) is not. */
+const hideEdge = (page: import("@playwright/test").Page, name: string, edge: "label" | "error") =>
+  page.getByLabel(name).evaluate((input, hidden) => {
+    const { top, bottom } = input.getBoundingClientRect();
+    const header = document.querySelector('[data-terp="appshell-header"]')?.getBoundingClientRect().bottom ?? 0;
+    window.scrollBy(0, hidden === "label" ? top - header - 2 : bottom - window.innerHeight + 2);
+  }, edge);
+
+for (const { name, width, height } of [{ name: "a wide screen", width: 1280, height: 600 }, { name: "a phone", width: 390, height: 664 }]) {
+  test(`a refused save has the focus on the field with the error, and shows it: ${name}`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await page.goto("/?app");
+    if (width === 390) await page.getByRole("button", { name: "Open navigation" }).click();
+    await inMenu(page, "New order").click();
+    const save = page.getByRole("button", { name: "Save" });
+    await save.focus();
+    await page.keyboard.press("Enter");
+    await expect(save).toBeDisabled();
+    await expect(save).not.toBeFocused();
+    await answer(page, "Remark");
+    await expect(page.getByLabel("Remark")).toBeFocused();
+    expect(await isShown(page, "Remark is not right.")).toEqual([true, true]);
+
+    // From the bottom of the form to its top.
+    await page.keyboard.press("Enter");
+    await expect(save).toBeDisabled();
+    await answer(page, "Customer");
+    await expect(page.getByLabel("Customer")).toBeFocused();
+    expect(await isShown(page, "Customer is not right.")).toEqual([true, true]);
+
+    // An input in sight is not enough: its label is under the header, or its error below the screen.
+    await page.keyboard.press("Enter");
+    await expect(save).toBeDisabled();
+    await hideEdge(page, "Reference", "label");
+    await answer(page, "Reference");
+    await expect(page.getByLabel("Reference")).toBeFocused();
+    expect(await isShown(page, "Reference is not right.")).toEqual([true, true]);
+
+    await page.keyboard.press("Enter");
+    await expect(save).toBeDisabled();
+    await hideEdge(page, "Shop", "error");
+    await answer(page, "Shop");
+    await expect(page.getByLabel("Shop")).toBeFocused();
+    expect(await isShown(page, "Shop is not right.")).toEqual([true, true]);
+    await page.keyboard.press("Enter");
+    await expect(save).toBeDisabled();
+    await answer(page, "Delivery");
+    await expect(page.getByLabel("Pick up")).toBeFocused();
+    expect(await isShown(page, "Delivery is not right.")).toEqual([true, true]);
+
+    // A field that is higher than the screen: what it asks, and what has the focus.
+    for (const { name, control } of [{ name: "Place", control: "Shelf 1" }, { name: "Notes", control: "Notes" }]) {
+      await save.click();
+      await expect(save).toBeDisabled();
+      await answer(page, name);
+      const field = page.getByLabel(control, { exact: true });
+      await expect(field).toBeFocused();
+      expect((await isShown(page, `${name} is not right.`))[0]).toBe(true);
+      await expect(field).toBeInViewport();
+    }
+    await page.getByLabel("Shelf 30").check();
+    await save.click();
+    await expect(save).toBeDisabled();
+    await answer(page, "Place");
+    await expect(page.getByLabel("Shelf 30")).toBeFocused();
+    await expect(page.getByLabel("Shelf 30")).toBeInViewport();
+  });
+}
+
+for (const refusal of [undefined, "It is Sunday."]) {
+  test(`somebody who scrolls while it saves stays there: ${refusal ?? "saved"}`, async ({ page }) => {
+    await page.goto("/?app");
+    await inMenu(page, "New order").click();
+    const save = page.getByRole("button", { name: "Save" });
+    await save.click();
+    await expect(save).toBeDisabled();
+    const place = () => page.evaluate(() => window.scrollY);
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    const before = await place();
+    expect(before).toBeGreaterThan(500);
+    await answer(page, refusal);
+    await expect(save).toBeEnabled();
+    await expect(save).toBeFocused();
+    // The alert above the form makes the page longer, and the browser may keep the text in its place.
+    expect(await place()).toBeGreaterThanOrEqual(before);
+  });
+}
+
+test("a refused save gives the focus back to the button, and never takes it from somebody", async ({ page }) => {
+  await page.goto("/?app");
+  await inMenu(page, "New order").click();
+  const save = page.getByRole("button", { name: "Save" });
+  await save.click();
+  await expect(save).toBeDisabled();
+  await answer(page, "It is Sunday.");
+  await expect(page.getByRole("alert")).toHaveText("It is Sunday.");
+  await expect(save).toBeFocused();
+
+  await save.click();
+  await page.getByLabel("City").fill("Delft");
+  await answer(page, "Customer");
+  await expect(page.getByRole("alert")).toHaveText("Customer is not right.");
+  await expect(page.getByLabel("City")).toBeFocused();
+});
+
+test("staying on a form gives the focus back, also after an entry of a phone's menu", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 664 });
+  await page.goto("/?app");
+  const menu = page.getByRole("button", { name: "Open navigation" });
+  await menu.click();
+  await inMenu(page, "New order").click();
+  await page.getByLabel("City").fill("Delft");
+  await menu.click();
+  await inMenu(page, "Orders").click();
+  await question(page).getByRole("button", { name: "Stay on this page" }).click();
+  await expect(menu).toBeFocused();
+});
+
+test("a page that read its record again has the focus on its heading", async ({ page }) => {
+  await page.goto("/?app");
+  await inMenu(page, "Orders").click();
+  await page.locator("main").getByRole("link", { name: "Order 1001" }).first().click();
+  const confirm = page.getByRole("button", { name: "Confirm the order" });
+  await confirm.focus();
+  await page.keyboard.press("Enter");
+  await expect(confirm).toHaveCount(0);
+  await expect(confirm).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Order 1001" })).toBeFocused();
+});

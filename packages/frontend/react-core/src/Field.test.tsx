@@ -51,10 +51,10 @@ describe("Field", () => {
   });
 
   it("exposes the error as an alert, and nothing else in the field", () => {
-    // `aria-describedby` is read when focus reaches the control. That covers an error which was
-    // already there and covers nothing about one that arrives on submit, when focus has left the
-    // field and the only thing that changed is a span nobody is pointed at. The two channels fire
-    // at different moments, and a submit-time rejection only has the second one.
+    // `aria-describedby` is read when focus reaches the control. After a refused save that is the
+    // first field with an error. It covers nothing about the other fields with an error, or about
+    // one that comes without a submit: there the only thing that changed is a span nobody is
+    // pointed at.
     //
     // The length assertion is the half with teeth: `role="alert"` on the hint as well would
     // satisfy a bare `getByRole` while training the user to ignore the channel the error needs.

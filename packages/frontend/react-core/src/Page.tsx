@@ -185,7 +185,7 @@ export function Page({
   const hasFailed = error !== null && error !== undefined;
   const failedTitle = useFailedTitle();
   const unknown = hasFailed ? failedTitle : undefined;
-  usePageArrival(articleRef, title === null ? "" : resolve(title), unknown);
+  usePageArrival(articleRef, title === null ? "" : resolve(title), isLoading === true, unknown);
   const showsBody = !hasFailed && !isLoading;
   useEffect(() => {
     if (contract === null || !showsBody) {

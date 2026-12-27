@@ -307,11 +307,16 @@ describe("LoginView says why the sign-in did not work", () => {
     renderLogin();
     expect(await signInAlert()).toBe(WAIT);
 
+    const button = screen.getByRole("button", { name: "Sign in" });
+    button.focus();
     submit();
     await waitFor(() => expect(login).toHaveBeenCalledTimes(2));
     expect(screen.queryByRole("alert")).toBeNull();
+    // A browser takes the focus from a button that is switched off; jsdom does not.
+    button.blur();
     answer(await WRONG_PAIR());
     expect((await screen.findByRole("alert")).textContent).toBe(FAILED);
+    await waitFor(() => expect(button).toHaveFocus());
   });
 });
 

@@ -919,6 +919,7 @@ describe("the packaged admin area", () => {
     const shown = await screen.findByText("Email address is already registered");
     expect(shown.getAttribute("data-terp")).toBe("field-error");
     expect(screen.getByLabelText("Email")).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByLabelText("Email")).toHaveFocus();
     expect(screen.queryByText("email: Email address is already registered")).toBeNull();
     // Still on the create page: a rejected submit must not navigate away from the input it is
     // asking the user to fix.
@@ -1145,6 +1146,7 @@ describe("the packaged admin area", () => {
     fireEvent.submit(screen.getByRole("button", { name: "Add member" }).closest("form")!);
     const shown = await screen.findByText("No account matches that email.");
     expect(shown.getAttribute("data-terp")).toBe("field-error");
+    await waitFor(() => expect(screen.getByPlaceholderText("Email")).toHaveFocus());
   });
 
   it("marks the detail sections it no longer styles inline", async () => {

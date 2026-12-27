@@ -4,6 +4,7 @@ import type { FormEvent, ReactNode } from "react";
 import { useCreateDraft } from "./useCreateDraft";
 import { Authorized } from "./Authorized";
 import { useErrorMessage } from "./errorMessages";
+import { Form } from "./Form";
 import { useStrings, useUiText } from "./uiText";
 import type { UiText } from "./uiText";
 import { Button } from "./ui/Button";
@@ -95,7 +96,7 @@ export function ResourceList<T extends { id: string }>({
         <Authorized {...gate}>{renderCreate()}</Authorized>
       ) : createPlaceholder !== undefined ? (
         <Authorized {...gate}>
-          <form onSubmit={onCreate} data-terp="resource-list-create">
+          <Form onSubmit={onCreate} data-terp="resource-list-create">
             <Input
               placeholder={resolve(createPlaceholder ?? "")}
               value={draft}
@@ -104,7 +105,7 @@ export function ResourceList<T extends { id: string }>({
             <Button type="submit" loading={submitting}>
               {strings.add}
             </Button>
-          </form>
+          </Form>
         </Authorized>
       ) : null}
       {resource.afterWrite === "refreshing" && (
