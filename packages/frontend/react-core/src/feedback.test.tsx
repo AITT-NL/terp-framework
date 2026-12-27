@@ -3,10 +3,12 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ConfirmDialog } from "./ConfirmDialog";
+import type { ConfirmDialogProps } from "./ConfirmDialog";
 import { EmptyState } from "./EmptyState";
 import { describeError, ErrorState } from "./ErrorState";
 import { UiTextProvider } from "./uiText";
 import { Button } from "./ui/Button";
+import { Input } from "./ui/Input";
 
 afterEach(cleanup);
 
@@ -201,5 +203,41 @@ describe("ConfirmDialog", () => {
       <ConfirmDialog open={false} onOpenChange={() => {}} onConfirm={() => {}} title="Delete?" />,
     );
     expect(document.body.style.overflow).toBe("");
+  });
+
+  // The browser takes the focus from a button that is switched off; jsdom does not, so these
+  // tests do it. That the browser does is held by the keyboard lane of the workbench.
+  function refuse(then: Partial<ConfirmDialogProps> = {}, whileItWorks = () => {}) {
+    const dialog = (props: Partial<ConfirmDialogProps>) => (
+      <ConfirmDialog open onOpenChange={() => {}} onConfirm={() => {}} title="Delete?"
+        description={<Input aria-label="Reason" />} {...props} />
+    );
+    const { rerender } = render(dialog({}));
+    const confirm = screen.getByRole("button", { name: "Confirm" });
+    confirm.focus();
+    rerender(dialog({ isPending: true }));
+    confirm.blur();
+    whileItWorks();
+    rerender(dialog(then));
+  }
+
+  it("gives the focus back to the pressed button when the request ends", () => {
+    refuse();
+    expect(screen.getByRole("button", { name: "Confirm" })).toHaveFocus();
+  });
+
+  it("gives it to the field with the error when there is one", () => {
+    refuse({ description: <Input aria-label="Reason" aria-invalid="true" /> });
+    expect(screen.getByLabelText("Reason")).toHaveFocus();
+  });
+
+  it("gives it to Cancel when the pressed button stays switched off", () => {
+    refuse({ confirmDisabled: true });
+    expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus();
+  });
+
+  it("leaves the focus with somebody who moved it while the request ran", () => {
+    refuse({}, () => screen.getByLabelText("Reason").focus());
+    expect(screen.getByLabelText("Reason")).toHaveFocus();
   });
 });

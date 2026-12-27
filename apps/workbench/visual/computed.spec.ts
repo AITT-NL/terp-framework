@@ -490,6 +490,50 @@ test("the measure composes with a component's own narrower measure instead of re
   expect(widths.stack, "a child with no measure of its own takes the shell's").toBe(1280);
 });
 
+for (const { width, text } of [{ width: 390, text: "100%" }, { width: 320, text: "200%" }]) {
+  test(`a dialog keeps room beside it and is readable at ${width}px with text at ${text}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 640 });
+    await page.goto("/?theme=midday&only=confirm-dialog-destructive");
+    const dialog = page.locator("dialog[open]");
+    await dialog.waitFor();
+    // A long name without a space, much to read, and two long buttons, as another language has them.
+    const seen = await dialog.evaluate((element, size) => {
+      document.documentElement.style.fontSize = size;
+      element.querySelector('[data-terp="dialog-title"]')!.textContent = `Delete ${"quarterly-report-".repeat(6)}?`;
+      element.querySelector('[data-terp="dialog-description"]')!.textContent = "It is removed for everybody. ".repeat(40);
+      const [cancel, confirm] = element.querySelectorAll("button");
+      cancel.textContent = "Stay on this page and go on";
+      confirm.textContent = "Leave without saving it";
+      const box = element.getBoundingClientRect();
+      const room = parseFloat(getComputedStyle(document.documentElement).fontSize);
+      return {
+        room: Math.min(box.left, innerWidth - box.right) >= room,
+        inside: box.top >= 0 && box.bottom <= innerHeight,
+        clipped: element.scrollWidth > element.clientWidth,
+        scrolls: element.scrollHeight > element.clientHeight,
+      };
+    }, text);
+    expect(seen).toEqual({ room: true, inside: true, clipped: false, scrolls: true });
+    await dialog.getByRole("button").last().focus();
+    await expect(dialog.getByRole("button").last()).toBeInViewport({ ratio: 1 });
+  });
+}
+
+for (const width of [1280, 390]) {
+  test(`a button beside a text in a dialog keeps its word whole at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 640 });
+    await page.goto("/?questions");
+    await page.getByRole("button", { name: "More actions" }).nth(1).click();
+    await page.getByRole("menuitem", { name: "Remove" }).click();
+    const lines = await page.locator("dialog[open]").getByRole("button", { name: "Preview" }).evaluate((button) => {
+      const word = document.createRange();
+      word.selectNodeContents(button);
+      return new Set([...word.getClientRects()].map((line) => Math.round(line.top))).size;
+    });
+    expect(lines).toBe(1);
+  });
+}
+
 test("the header-placed nav is not a scroll container", async ({ page }) => {
   // The third of the header placement's three rules, and the only one no baseline can hold:
   // `overflow` only shows itself around something that overflows, and at rest nothing does.

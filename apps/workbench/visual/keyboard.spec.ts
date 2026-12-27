@@ -411,3 +411,90 @@ test("form fields keep their keyboard outline in system high contrast", async ({
     await expect(field).toHaveCSS("outline-width", "2px");
   }
 });
+
+// A question and the focus, on `?questions`: a list and a page that ask before they do something.
+// jsdom takes no focus away from a button that is switched off, gives none back when a dialog
+// closes, and never closes a dialog against the will of the page.
+const question = (page: import("@playwright/test").Page) => page.locator("dialog[open]");
+const answer = (page: import("@playwright/test").Page, refusal?: string) =>
+  page.evaluate((said) => window.answer?.(said), refusal);
+
+for (const { name, width } of [{ name: "a table", width: 1280 }, { name: "cards", width: 390 }]) {
+  test(`a question gives the focus back to what opened it: ${name}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/?questions");
+    const cancel = question(page).getByRole("button", { name: "Cancel" });
+    const [ofPage, ofRow] = [0, 2].map((index) => page.getByRole("button", { name: "More actions" }).nth(index));
+
+    // The entry of the menu is gone with its menu. Its button led there.
+    await ofRow.focus();
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Enter");
+    await cancel.click();
+    await expect(ofRow).toBeFocused();
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Enter");
+    await expect(question(page)).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(ofRow).toBeFocused();
+
+    await ofPage.click();
+    await page.getByRole("menuitem", { name: "Rename the list" }).click();
+    await cancel.click();
+    await expect(ofPage).toBeFocused();
+
+    // A button, and a dialog that is not kept in the page while it is closed.
+    const button = page.getByRole("button", { name: "Close the day" });
+    await button.click();
+    await cancel.click();
+    await expect(question(page)).toHaveCount(0);
+    await expect(button).toBeFocused();
+  });
+}
+
+test("a refused question has the focus on the button again, or on the field with the error", async ({ page }) => {
+  await page.goto("/?questions");
+  await page.getByRole("button", { name: "More actions" }).nth(1).click();
+  await page.getByRole("menuitem", { name: "Remove" }).click();
+  const remove = question(page).getByRole("button", { name: "Remove" });
+  await remove.focus();
+  await page.keyboard.press("Enter");
+  // The browser takes the focus from a button that is switched off. That is what is repaired.
+  await expect(remove).toBeDisabled();
+  await expect(remove).not.toBeFocused();
+  await answer(page, "It is paid already.");
+  await expect(question(page).getByRole("alert")).toHaveText("It is paid already.");
+  await expect(remove).toBeFocused();
+  await question(page).getByRole("button", { name: "Cancel" }).click();
+
+  await page.getByRole("button", { name: "More actions" }).first().click();
+  await page.getByRole("menuitem", { name: "Rename the list" }).click();
+  await question(page).getByRole("button", { name: "Rename" }).click();
+  await expect(question(page).getByRole("button", { name: "Rename" })).not.toBeFocused();
+  await answer(page, "This name is taken.");
+  await expect(question(page).getByLabel("New name")).toBeFocused();
+});
+
+test("a question stays while it works, however often Escape is pressed", async ({ page }) => {
+  await page.goto("/?questions");
+  const menu = page.getByRole("button", { name: "More actions" }).nth(1);
+  await menu.click();
+  await page.getByRole("menuitem", { name: "Remove" }).click();
+  await question(page).getByRole("button", { name: "Remove" }).click();
+  // Chromium lets a page refuse two in a row and closes the dialog at the third.
+  const closed = page.evaluate(() => new Promise((done) => {
+    document.querySelector("dialog[open]")?.addEventListener("close", done, { once: true });
+  }));
+  for (let press = 0; press < 3; press += 1) await page.keyboard.press("Escape");
+  await closed;
+  await expect(question(page)).toBeVisible();
+
+  await answer(page, "It is paid already.");
+  await expect(question(page).getByRole("alert")).toBeVisible();
+  await expect(question(page).getByRole("button", { name: "Remove" })).toBeFocused();
+  // And now it can be left, with the page behind it as it was.
+  await page.keyboard.press("Escape");
+  await expect(question(page)).toHaveCount(0);
+  await expect(menu).toBeFocused();
+  await expect(page.locator("body")).toHaveCSS("overflow", "visible");
+});

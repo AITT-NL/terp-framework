@@ -12,6 +12,7 @@ import { createRoot } from "react-dom/client";
 import type { CSSProperties } from "react";
 import type { Theme } from "@terpjs/react-core";
 
+import { Questions } from "./Questions";
 import { ReferenceReview } from "./ReferenceReview";
 import { looks, lookSheet } from "./referenceLooks";
 import { ALL_SPECIMENS, SPECIMEN_GROUPS } from "./specimens";
@@ -208,6 +209,7 @@ function ViewportNotice({ id, width, height }: { id: string; width: number; heig
 }
 
 function Workbench() {
+  if (params.has("questions")) return <Questions />;
   const review = params.get("review");
   if (review !== null) return <ReferenceReview id={review} look={look} theme={theme} />;
   const only = requestedSpecimen();
