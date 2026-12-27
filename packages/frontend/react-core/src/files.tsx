@@ -109,6 +109,10 @@ export interface FileUploadProps {
   accept?: string;
   /** Disable the control (e.g. while the surrounding view is busy). */
   disabled?: boolean;
+  /** Set by a `Field` around it: where its hint and its error are. */
+  "aria-describedby"?: string;
+  /** Set by a `Field` around it that has an error. */
+  "aria-invalid"?: boolean | "true" | "false";
 }
 
 /**
@@ -116,7 +120,15 @@ export interface FileUploadProps {
  * native file dialog and uploads the choice as `multipart/form-data` through the typed
  * session client, reporting the stored {@link FileMeta} to `onUploaded`.
  */
-export function FileUpload({ onUploaded, onError, label, accept, disabled }: FileUploadProps) {
+export function FileUpload({
+  onUploaded,
+  onError,
+  label,
+  accept,
+  disabled,
+  "aria-describedby": describedBy,
+  "aria-invalid": invalid,
+}: FileUploadProps) {
   const client = useTerpClient();
   const strings = useStrings();
   const resolve = useUiText();
@@ -165,6 +177,8 @@ export function FileUpload({ onUploaded, onError, label, accept, disabled }: Fil
         type="button"
         variant="secondary"
         disabled={disabled || busy}
+        aria-describedby={describedBy}
+        aria-invalid={invalid}
         onClick={() => inputRef.current?.click()}
       >
         {busy ? strings.uploading : resolve(label ?? strings.uploadFile)}

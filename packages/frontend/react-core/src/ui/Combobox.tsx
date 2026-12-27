@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { InputHTMLAttributes, KeyboardEvent } from "react";
 
+import { isFocusGiven } from "../lostFocus";
 import { injectTerpStyles } from "../styles";
 import { useStrings, useUiText } from "../uiText";
 import type { UiText } from "../uiText";
@@ -209,6 +210,7 @@ function ComboboxShell({
   defaultOpen = false,
   disabled,
   onBlur,
+  onClick,
   onFocus,
   onKeyDown,
   placeholder,
@@ -399,13 +401,18 @@ function ComboboxShell({
           value={query}
           onFocus={(event) => {
             onFocus?.(event);
+            // After a refused save the list would lie over the error that the person has to read.
             if (!disabled) {
-              setOpen(true);
+              setOpen(!isFocusGiven());
               const firstSelected = multiple ? null : (selectedValues[0] ?? null);
               setActiveValue(firstSelected ?? enabledOptions[0]?.value ?? null);
             }
           }}
           onBlur={onBlur}
+          onClick={(event) => {
+            onClick?.(event);
+            setOpen(true);
+          }}
           onChange={(event) => {
             setQuery(event.currentTarget.value);
             setOpen(true);

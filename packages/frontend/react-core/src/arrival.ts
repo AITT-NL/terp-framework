@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useLayoutEffect, useRef } from "r
 import type { RefObject } from "react";
 
 import { HeadlineContext } from "./layoutContract";
+import { isFocusLost } from "./lostFocus";
 import { useTrailMemory } from "./trailMemory";
 
 /**
@@ -71,9 +72,10 @@ function focusHeading(heading: HTMLElement): void {
 
 /**
  * For the page in *article*, named *title* (`""` while its name is not known): put its name in the
- * tab, and take the focus with its heading when a person comes to it. A page inside a page does neither.
+ * tab, and take the focus with its heading when a person comes to it, and when what they used on it is
+ * gone after *isLoading*. A page inside a page does none of this.
  */
-export function usePageArrival(article: RefObject<HTMLElement | null>, title: string): void {
+export function usePageArrival(article: RefObject<HTMLElement | null>, title: string, isLoading: boolean): void {
   const memory = useTrailMemory();
   const isNested = useContext(HeadlineContext) !== null;
   const context = useContext(ArrivalContext);
@@ -102,6 +104,22 @@ export function usePageArrival(article: RefObject<HTMLElement | null>, title: st
     focused.current = heading();
     if (focused.current !== null && document.activeElement === document.body) focusHeading(focused.current);
   });
+
+  // Reading the record again after a change takes the body away, with the button that was pressed in
+  // it. Only for somebody who used the page: a first load moves nothing.
+  const isUsed = useRef(false);
+  useEffect(() => {
+    const page = article.current;
+    const use = () => { isUsed.current = true; };
+    page?.addEventListener("focusin", use);
+    return () => page?.removeEventListener("focusin", use);
+  }, [article]);
+  useLayoutEffect(() => {
+    const target = heading();
+    if (place === undefined || isLoading || !isUsed.current || target === null || !isFocusLost()) return;
+    focused.current = target;
+    focusHeading(target);
+  }, [place, isLoading]);
 
   // A screen can swap its frame for another when its data is there. The heading that goes takes
   // the focus with it, so the next one gets it.
