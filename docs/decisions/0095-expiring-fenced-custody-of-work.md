@@ -357,3 +357,49 @@ what it claimed, and a read across holders is an operator's question, already an
 `ADMIN`. And no automatic heartbeating inside the platform: how often a holder reports is a
 property of the work it is doing, and a platform-chosen interval would be wrong for
 everything.
+
+## Amendment (2026-12-27): the reaper leaves work alone that is not abandoned
+
+§5 runs a recovery and forfeits the lease in one transaction. The reaper ignored a forfeit that
+answered `False`, so it also put back the row of a worker that had renewed its lease since the
+scan, or that had just finished. That work was then done twice.
+
+- **It looks at the lease again before a recovery**, and undoes the recovery when somebody else
+  renewed, released or took the lease meanwhile. Such a lease is counted as **skipped**, a fourth
+  outcome beside the three of §5. A recovery that fails because the worker saved the same row after
+  all and gave its lease back is skipped too: nothing is left to try again.
+- **A recovery may end the lease itself, and is kept.** Its service gives the lease back with the
+  row (§10), it takes the lease over to do the work, or it enqueues a job that runs at once and
+  takes it. Afterwards the lease is gone in the same way as when a worker finished, and nothing in
+  the database says who did it. So while a recovery runs, the functions of `terp.core.leases` reach
+  a stand-in for the installed store. It ends the recovered lease only by a forfeit, which matches
+  nothing but the expired grant that the reaper read, and it remembers the answer. A recovery that
+  wants a lease which its worker renewed hears so at once.
+- **What goes past the stand-in is told, and not guessed.** It covers the functions of `terp.core`
+  and the methods of the `LeaseStore` contract. A store object that the recovery keeps itself, and
+  a method that an app's store has beside the contract, are not covered. Then the lease is gone and
+  nobody saw it end. The reaper undoes the recovery and looks again. When the undo brought the
+  lease back, the recovery had ended it: it counts as **failed**, and the log says what to call
+  instead. Otherwise it is skipped. When nobody has the lease then, no later cycle finds it, and the
+  log says that too. Mostly its worker finished, or another reaper recovered it. But a job that a
+  queue sent before the recovery was saved may have had the lease for a moment and done nothing. And
+  with the in-memory store, which undoes nothing, it may have been the recovery itself. Keeping the
+  recovery in all these cases was the alternative. But reapers side by side walk the same list in
+  the same order, so the second one would often enqueue the same work once more.
+- **The recovery still comes before the forfeit, and the reaper waits for nobody.** Taking the lease
+  first was tried, and it broke three things that work today. A recovery that checks the lease
+  itself did nothing and was counted as recovered. A worker that saves its row and then releases
+  its lease could meet the reaper in a deadlock. And a job that the recovery enqueues on the
+  in-process queue waited for the lease that the reaper held, on PostgreSQL without end. So the
+  reaper locks no lease when a recovery starts. For the same reason the scan takes no lock any
+  more, and `skip_locked` of `DatabaseLeaseStore`, which made it do so, has no effect. A lease
+  record that somebody else has locked counts as in use at the forfeit (`SKIP LOCKED`): the reaper
+  holds the domain row by then, and a worker that renewed its lease may save that same row next.
+  There are three limits. A recovery that ends the lease first and saves its row after that can
+  still meet a worker that does it the other way round. Reapers side by side no longer share the
+  work: each begins every recovery, and only one of them is saved. And an end of the lease that the
+  recovery itself undid, such as a job that took it and failed, still counts as its own: when the
+  late worker finishes right after that, its row is put back all the same.
+- **The `LEASE_REAP` job commits after each lease**, as the route and the command do. The whole
+  cycle was one transaction there, so a failing recovery took back every recovery before it,
+  against what §5 says. Inside a transaction of an app's own, each recovery has a savepoint.
