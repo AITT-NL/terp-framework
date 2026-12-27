@@ -6,7 +6,7 @@ import { ErrorState } from "./ErrorState";
 import { ErrorMessagesProvider, useErrorMessage } from "./errorMessages";
 import { LOCALE_EN, LOCALE_NL, LocaleProvider } from "./locale";
 import { UiTextProvider } from "./uiText";
-import { ApiError } from "./unwrap";
+import { ApiError, unwrap } from "./unwrap";
 
 afterEach(cleanup);
 
@@ -34,6 +34,15 @@ describe("useErrorMessage", () => {
     ["non_finite_number", 422, "Sommige velden zijn ongeldig. Controleer het formulier en probeer het opnieuw."],
     ["required_value", 422, "Sommige velden zijn ongeldig. Controleer het formulier en probeer het opnieuw."],
     ["value_not_storable", 422, "Sommige velden zijn ongeldig. Controleer het formulier en probeer het opnieuw."],
+    ["last_admin_protected", 409, "Dit is de laatste actieve beheerder. Maak eerst iemand anders beheerder."],
+    ["self_admin_action_protected", 409, "Dit kun je niet met je eigen account doen. Vraag het een andere beheerder."],
+    ["own_membership", 409, "Dit kun je niet met je eigen account doen. Vraag het een andere beheerder."],
+    ["address_taken", 409, "Een ander account heeft dit e-mailadres al. Gebruik een ander adres."],
+    ["no_such_account", 404, "Geen account gevonden met dat e-mailadres."],
+    ["content_type_not_allowed", 415, "Dit soort bestand is hier niet toegestaan. Kies een ander bestand."],
+    ["content_type_mismatch", 415, "De inhoud van dit bestand past niet bij de bestandssoort. Kies een ander bestand."],
+    ["file_quarantined", 403, "Dit bestand is tegengehouden door de viruscontrole en kan niet worden gedownload."],
+    ["file_storage_failed", 502, "Er ging iets mis op de server. Probeer het zo opnieuw."],
   ])("words %s, which the platform emits, in the active locale", (code, status, words) => {
     // Their English detail used to reach a Dutch screen as written: the rate limiter's
     // "Too many requests; please retry later." under "Er is iets misgegaan.".
@@ -111,6 +120,59 @@ describe("useErrorMessage under a locale", () => {
     const statuses = screen.getAllByRole("status");
     expect(statuses[0]).toHaveTextContent("Je hebt geen toestemming om dit te doen.");
     expect(statuses[1]).toHaveTextContent("Geen factuur met dit nummer.");
+  });
+});
+
+describe("a password that the app refuses", () => {
+  const DETAIL = "Weak password: must be at least 14 characters; must not be a common or easily guessed password.";
+  const short = { code: "password_too_short", loc: "", msg: "must be at least 14 characters", limit: 14 };
+  const simple = { code: "password_too_simple", loc: "", msg: "must mix at least 3 of", limit: 3 };
+  const common = { code: "password_too_common", loc: "", msg: "must not be common" };
+
+  function say(locale: string, details?: unknown, own: Record<string, string> = {}) {
+    render(
+      <LocaleProvider locales={{ en: LOCALE_EN, nl: LOCALE_NL }} defaultLocale={locale}>
+        <ErrorMessagesProvider messages={own}>
+          <ErrorState error={refused({ code: "weak_password", detail: DETAIL, details, request_id: "-" })} />
+        </ErrorMessagesProvider>
+      </LocaleProvider>,
+    );
+    return screen.getByRole("alert");
+  }
+
+  /** The error that a page gets for this answer of the server. */
+  function refused(answer: object): unknown {
+    try {
+      return unwrap({ error: answer, response: new Response(null, { status: 422 }) });
+    } catch (error) {
+      return error;
+    }
+  }
+
+  it("says what it must have, with the numbers of the app and in its language", () => {
+    expect(say("nl", [short, common])).toHaveTextContent(
+      "Gebruik minstens 14 tekens. Kies een wachtwoord dat moeilijker te raden is, zonder veelgebruikte woorden.",
+    );
+    cleanup();
+    expect(say("nl", [simple])).toHaveTextContent(
+      "Gebruik minstens 3 van deze soorten tekens: kleine letters, hoofdletters, cijfers en andere tekens.",
+    );
+    cleanup();
+    expect(say("en", [short])).toHaveTextContent("Use at least 14 characters.");
+  });
+
+  it.each([
+    ["an older server gives no reasons", undefined],
+    ["a reason has no words here", [short, { code: "password_was_leaked", loc: "", msg: "was in a leak" }]],
+    ["a reason comes without its number", [{ ...short, limit: undefined }]],
+  ])("keeps the sentence of the server when %s", (_case, details) => {
+    expect(say("nl", details)).toHaveTextContent(DETAIL);
+  });
+
+  it("gives the words of the app itself when it has them", () => {
+    expect(say("nl", [short], { weak_password: "Vraag de helpdesk om een wachtwoord." })).toHaveTextContent(
+      "Vraag de helpdesk om een wachtwoord.",
+    );
   });
 });
 

@@ -8,12 +8,14 @@ import type { ModuleManifest } from "@terpjs/contract";
 
 import { NARROW_VIEWPORT } from "./breakpoints";
 import { DetailPage } from "./DetailPage";
+import { ErrorState } from "./ErrorState";
 import { LOCALE_EN, LOCALE_NL, LocaleProvider } from "./locale";
 import { Page } from "./Page";
 import { RequireAuth } from "./RequireAuth";
 import { buildAppRouter, useDeclaredParam, useTerpNavigate, type BuildAppRouterOptions } from "./router";
 import { TerpProvider } from "./TerpProvider";
 import { Input } from "./ui/Input";
+import { ApiError } from "./unwrap";
 
 /** The names that have arrived. A test lets one arrive when it wants to. */
 let names: Record<string, string>;
@@ -25,6 +27,18 @@ function useName(id: string): string | null {
   tell = () => again((count) => count + 1);
   return names[id] ?? null;
 }
+
+/** An order that the server cannot give, until `isReadable`. The parent of the lines is known only with it. */
+let isReadable: boolean;
+function useUnread() {
+  const [, again] = useState(0);
+  return {
+    name: isReadable ? "Order 9" : null,
+    error: isReadable ? undefined : new ApiError("English detail", { code: "not_found", status: 404 }),
+    again: <button onClick={() => again((count) => count + 1)}>Try again</button>,
+  };
+}
+const orders = { label: "Orders", to: "/orders" };
 
 function Go({ to, search, children }: { to: string; search?: Record<string, string>; children: string }) {
   const navigate = useTerpNavigate();
@@ -56,7 +70,6 @@ function Report() {
 /** The project that a task belongs to is known only with the task. */
 function Task() {
   const name = useName("task");
-  const orders = { label: "Orders", to: "/orders" };
   return <DetailPage title={name} parents={name === null ? [orders] : [orders, { label: "Parts", to: "/parts" }]}>facts</DetailPage>;
 }
 
@@ -71,6 +84,14 @@ const views: Record<string, ComponentType> = {
   Order,
   Report,
   Task,
+  Gone: () => {
+    const { name, error, again } = useUnread();
+    return <DetailPage title={name} parents={[orders]} error={error} errorState={error && <ErrorState error={error} action={again} />}>facts</DetailPage>;
+  },
+  Lines: () => {
+    const { name, error } = useUnread();
+    return <DetailPage title={name} parents={[orders, { label: name, to: "/gone" }]} error={error}>lines</DetailPage>;
+  },
   Slow: () => useName("slow") === null ? <p>one moment</p> : <Page title="Slow">rows</Page>,
   Find: () => <Page title="Find"><Input autoFocus aria-label="Order number" /></Page>,
   Parts: () => <Page title="Parts"><Page title="One part">inside</Page></Page>,
@@ -87,9 +108,10 @@ const manifest: ModuleManifest = {
     { path: "/", view: "Start" }, { path: "/orders", view: "Orders", search: ["status"] }, { path: "/orders/:id", view: "Order", params: { id: "integer" } },
     { path: "/report", view: "Report" }, { path: "/task", view: "Task" }, { path: "/slow", view: "Slow" }, { path: "/find", view: "Find" }, { path: "/parts", view: "Parts" },
     { path: "/broken", view: "Broken" }, { path: "/bare", view: "Bare" }, { path: "/own", view: "Own" },
+    { path: "/gone", view: "Gone" }, { path: "/lines", view: "Lines" }, { path: "/closed", view: "Orders", role: "admin" },
   ],
   // No route has the address of the last one.
-  nav: ["Orders", "Report", "Task", "Slow", "Find", "Parts", "Broken", "Bare", "Own", "Nowhere"].map((label) => ({ label, to: `/${label.toLowerCase()}` })),
+  nav: ["Orders", "Report", "Task", "Slow", "Find", "Parts", "Broken", "Bare", "Own", "Gone", "Lines", "Closed", "Nowhere"].map((label) => ({ label, to: `/${label.toLowerCase()}` })),
 };
 
 type Own = { defaultNotFoundComponent?: () => ReactNode };
@@ -119,6 +141,7 @@ const press = (role: string, name: string | RegExp) => {
 
 beforeEach(() => {
   names = { "2": "Order 2" };
+  isReadable = false;
   document.title = "Desk (starting)";
   vi.spyOn(console, "error").mockImplementation(() => undefined);
   vi.spyOn(console, "warn").mockImplementation(() => undefined);
@@ -232,6 +255,64 @@ describe("an address that no route has", () => {
     expect(document.title).toBe("No such page · Desk");
     press("link", "Orders");
     await waitFor(async () => expect(await heading("Orders")).toHaveFocus());
+  });
+});
+
+describe("a page that somebody may not open", () => {
+  it("is a page, with the menu, a title and the focus", async () => {
+    open("/orders", { locale: "nl" });
+    await heading("Bestellingen");
+    press("link", "Closed");
+    await waitFor(async () => expect(await heading("Er is iets misgegaan")).toHaveFocus());
+    // Not a word about what is there.
+    expect(screen.getByRole("main")).toHaveTextContent(/^Er is iets misgegaanJe hebt geen toegang tot deze pagina\.$/);
+    expect(document.title).toBe("Er is iets misgegaan · Balie");
+    press("link", "Orders");
+    await waitFor(async () => expect(await heading("Bestellingen")).toHaveFocus());
+  });
+
+  it("is the app's own when it has one", async () => {
+    open("/closed", { unauthorized: () => <p>ask the desk</p> });
+    expect(await screen.findByText("ask the desk")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { level: 1 })).not.toBeInTheDocument();
+  });
+});
+
+describe("a record that could not be read", () => {
+  const busy = () => screen.getByRole("main").querySelector('[aria-busy="true"]');
+
+  it("has a heading that says so, and nothing that is still busy", async () => {
+    open("/orders", { locale: "nl" });
+    await heading("Bestellingen");
+    press("link", "Gone");
+    await waitFor(async () => expect(await heading("Er is iets misgegaan")).toHaveFocus());
+    expect(screen.getByRole("alert")).toHaveTextContent("Dit item kon niet worden gevonden.");
+    expect(screen.getByRole("main")).not.toHaveTextContent(LOCALE_NL.strings!.loading as string);
+    expect(busy()).toBeNull();
+    expect(document.title).toBe("Er is iets misgegaan · Balie");
+  });
+
+  it("gets its name when it is read after all, and keeps that when it is not read again", async () => {
+    open("/gone");
+    await heading("Something went wrong");
+    isReadable = true;
+    press("button", "Try again");
+    await heading("Order 9");
+    expect(document.title).toBe("Order 9 · Desk");
+    press("link", "Orders");
+    await heading("Orders");
+    isReadable = false;
+    press("link", "Gone");
+    await heading("Order 9");
+    expect(screen.getByRole("alert")).toHaveTextContent("This item could not be found.");
+    expect(document.title).toBe("Order 9 · Desk");
+  });
+
+  it("leaves a parent out of the trail whose name came with it", async () => {
+    open("/lines");
+    await heading("Something went wrong");
+    const trail = within(screen.getByRole("navigation", { name: "Breadcrumb" }));
+    expect(trail.getAllByRole("listitem").map((crumb) => crumb.textContent)).toEqual(["Orders", "Something went wrong"]);
   });
 });
 

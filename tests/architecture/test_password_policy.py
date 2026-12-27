@@ -25,6 +25,7 @@ from terp.core import (
     settings,
     validate_password,
 )
+from terp.core.errors import build_error_envelope
 from terp.core.passwords import (
     active_password_policy,
     configure_password_policy,
@@ -58,6 +59,21 @@ def test_validate_raises_typed_weak_password_error() -> None:
         PasswordPolicy.default().validate("short")
     assert excinfo.value.status_code == 422
     assert excinfo.value.code == "weak_password"
+
+
+def test_a_refusal_carries_each_reason_with_its_number() -> None:
+    """The client words a reason in the language of the reader, so it gets the code and the number."""
+    strict = PasswordPolicy(min_length=14, min_character_classes=3)
+    with pytest.raises(WeakPasswordError) as excinfo:
+        strict.validate("password")
+    envelope = build_error_envelope(excinfo.value, request_id="-")
+    assert [(reason["code"], reason.get("limit")) for reason in envelope.get("details", [])] == [
+        ("password_too_short", 14),
+        ("password_too_simple", 3),
+        ("password_too_common", None),
+    ]
+    # An older client shows the sentence, and it still names everything.
+    assert envelope["detail"] == f"Weak password: {'; '.join(strict.violations('password'))}."
 
 
 # --- consumer overrides values, not shape (Tier-B) -------------------------- #

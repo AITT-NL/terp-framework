@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /** The administration of the tenants of an app and of the people of one of them (ADR 0284). */
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -547,5 +547,61 @@ describe("the people of the tenant somebody works in", () => {
     await heading("People in North");
     expect(router.state.location.pathname).toBe("/admin/members");
     expect(sent.at(-1)).toEqual(["POST tenancy_members/", { email: "new@example.com", role: 10 }]);
+  });
+});
+
+describe("a question that is refused", () => {
+  const gone = () => json({ code: "not_found", detail: "no" }, 404);
+  const closed = () => waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+  it("closes when somebody else took the member out already, and shows who is left", async () => {
+    let people = [member("m2", "u2", "ann@example.com", 10), member("m3", "u3", "bo@example.com", 10)];
+    openAs("/admin/members", { permissions: MEMBERS }, {
+      "GET tenancy_members/": () => json(page(people)), "DELETE tenancy_members/m2": gone,
+    });
+    await heading("People in North");
+    await more("Remove", "ann@example.com");
+    people = people.slice(1);
+    confirm("Remove");
+    expect(await screen.findByText("This item could not be found.")).toBeInTheDocument();
+    await closed();
+    await waitFor(() => expect(screen.queryByText("ann@example.com")).not.toBeInTheDocument());
+    expect(screen.getByText("bo@example.com")).toBeInTheDocument();
+  });
+
+  it.each(["Rename", "Close"])("closes when the tenant is not there any more: %s", async (action) => {
+    let isThere = true;
+    openAs("/admin/tenants/t2", { permissions: TENANTS }, {
+      "GET tenancy/t2": () => (isThere ? json(tenant("t2", "South")) : gone()), "PATCH tenancy/t2": gone,
+    });
+    await heading("South");
+    await more(action);
+    isThere = false;
+    confirm(action);
+    await closed();
+    // The page behind it says it too, under the name that the tenant had.
+    await waitFor(() => expect(screen.getAllByText("This item could not be found.")).toHaveLength(2));
+    await heading("South");
+    expect(screen.queryByRole("button", { name: /actions/i })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["tenant", "/admin/tenants/t2", "South", "Close", undefined, "PATCH tenancy/t2"],
+    ["member", "/admin/members", "People in North", "Remove", "ann@example.com", "DELETE tenancy_members/m2"],
+  ])("is still said after leaving the page of the %s", async (_, path, name, action, row, request) => {
+    let answer: ((response: Response) => void) | undefined;
+    const { router } = openAs(path, { permissions: [...TENANTS, ...MEMBERS] }, {
+      "GET tenancy/t2": () => json(tenant("t2", "South")),
+      "GET tenancy_members/": () => json(page([member("m2", "u2", "ann@example.com", 10)])),
+      [request]: () => new Promise<Response>((resolve) => (answer = resolve)),
+    });
+    await heading(name);
+    await more(action, row);
+    confirm(action);
+    await waitFor(() => expect(answer).toBeDefined());
+    await act(() => router.navigate({ to: "/" }));
+    await heading("Notes");
+    await act(async () => answer!(json({ code: "permission_denied", detail: "no" }, 403)));
+    expect(await screen.findByText("You do not have permission to do this.")).toBeInTheDocument();
   });
 });
