@@ -151,6 +151,29 @@ def test_one_command_writes_the_release_and_removes_the_notes(tmp_path: pathlib.
     assert tool.problems(root) == []
 
 
+def test_a_plain_commit_holds_the_whole_release_wherever_the_command_ran(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A copy left out of the commit is equal on disk, so only CI would see it."""
+    tool = _tool()
+    root = _tree(tmp_path, {"a-change.fixed.md": "**A.** B.\n"})
+
+    def git(*arguments: str) -> str:
+        identity = ("-c", "user.name=A", "-c", "user.email=a@example.invalid")
+        return subprocess.run(
+            ["git", "-C", str(root), *identity, *arguments], capture_output=True, text=True, check=True
+        ).stdout
+
+    git("init", "-q")
+    git("add", "-A")
+    git("commit", "-qm", "before")
+    monkeypatch.chdir(tmp_path)
+    assert tool.main(["write", "9.9.9"], root) == 0
+    git("commit", "-qm", "release")
+    assert git("status", "--porcelain") == ""
+    assert "## 9.9.9" in git("show", "HEAD:vendor/terp-core/src/terp/core/CHANGELOG.md")
+
+
 @pytest.mark.parametrize(
     ("version", "notes", "said"),
     [

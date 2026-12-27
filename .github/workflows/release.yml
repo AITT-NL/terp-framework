@@ -115,6 +115,12 @@ jobs:
           version="${GITHUB_REF_NAME#v}"
           grep -q "^version = \"$version\"" packages/backend/core/pyproject.toml \
             || { echo "tag $GITHUB_REF_NAME != package version"; exit 1; }
+      - name: Every release note is in the changelog
+        # A pull request leaves its note in changelog.d, and a release moves the notes into
+        # CHANGELOG.md (ADR 0286). A note left there would be missing from what this release
+        # says about itself. Tag-only: between releases, notes wait there.
+        if: github.event_name == 'push'
+        run: uv run python tools/release_notes.py check-release
       - name: Every distribution has a PyPI project
         # Trusted publishing can add a version to a project and cannot create
         # one, and the upload is a single invocation over every distribution —
