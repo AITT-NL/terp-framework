@@ -319,6 +319,9 @@ def _npm_latest(root: pathlib.Path, manifest: str, name: str) -> tuple[str | Non
         found = json.loads(completed.stdout or "null")
     except ValueError:
         return None, f"npm view {name} answered no JSON"
+    # npm 12 puts the version in a list; npm 11 and older answer the version itself.
+    if isinstance(found, list) and len(found) == 1:
+        found = found[0]
     if not isinstance(found, str) or not found:
         return None, f"npm view {name} answered no version"
     return found, None

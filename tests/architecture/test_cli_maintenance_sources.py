@@ -305,11 +305,12 @@ def _frontend(root: pathlib.Path, manifest: str, declared: dict[str, str], locke
         path.with_name("package-lock.json").write_text(json.dumps({"packages": packages}), encoding="utf-8")
 
 
-def test_the_npm_set_is_asked_of_each_workspace_s_own_registry(tmp_path: pathlib.Path, npm) -> None:
+@pytest.mark.parametrize("answer", ['"0.42.0"', '["0.42.0"]'], ids=["npm 11", "npm 12"])
+def test_the_npm_set_is_asked_of_each_workspace_s_own_registry(tmp_path: pathlib.Path, npm, answer: str) -> None:
     root = tmp_path / "app"
     _frontend(root, "frontend/package.json", {"@terpjs/react-core": "^0.41.0", "@terpjs/contract": "^0.41.0"}, {"@terpjs/react-core": "0.41.1"})
     _frontend(root, "conformance/package.json", {"@terpjs/conformance": "0.41.1", "@terpjs/react-core": "^0.40.0"})
-    log = npm({"*": '"0.42.0"'})
+    log = npm({"*": answer})
     report = Report("app", str(root))
     _platform.npm_platform(root, report)
     assert report.sources == [Source("npm-registry", True)]
@@ -343,7 +344,7 @@ def test_a_current_npm_set_says_nothing_and_a_partly_published_one_waits(tmp_pat
         ({}, "npm view @terpjs/react-core failed: npm error 404 Not Found - @terpjs/react-core"),
         ({"*": "silent-failure"}, "npm view @terpjs/react-core failed: no output"),
         ({"*": "{not json"}, "npm view @terpjs/react-core answered no JSON"),
-        ({"*": '["0.42.0"]'}, "npm view @terpjs/react-core answered no version"),
+        ({"*": '["0.42.0", "0.43.0"]'}, "npm view @terpjs/react-core answered no version"),
         ({"*": ""}, "npm view @terpjs/react-core answered no version"),
     ],
 )
