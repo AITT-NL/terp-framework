@@ -97,24 +97,27 @@ def test_a_comment_in_a_code_block_is_not_a_heading(tmp_path: pathlib.Path) -> N
 
 
 @pytest.mark.parametrize(
-    ("before", "after"),
+    ("before", "after", "said"),
     [
-        ("## 9.9.8", "## Unreleased\n\n- **A.** B.\n\n## 9.9.8"),
-        ("## 9.9.8", "## 9.9.9 — unreleased\n\n- **A.** B.\n\n## 9.9.8"),
-        ("## 9.9.8", "- **A.** B.\n\n## 9.9.8"),
-        ("<!-- towncrier", "## Unreleased\n\n- **A.** B.\n\n<!-- towncrier"),
-        # Without its line towncrier writes a release above the title of the file.
-        ("<!-- towncrier release notes start -->\n\n", ""),
+        ("## 9.9.8", "## Unreleased\n\n- **A.** B.\n\n## 9.9.8", "'## Unreleased'"),
+        ("## 9.9.8", "## 9.9.9 — unreleased\n\n- **A.** B.\n\n## 9.9.8", "'## 9.9.9 — unreleased'"),
+        ("## 9.9.8", "- **A.** B.\n\n## 9.9.8", "'- **A.** B.'"),
+        ("<!-- towncrier", "## Unreleased\n\n- **A.** B.\n\n<!-- towncrier", "'## Unreleased'"),
+        ("as it was.\n", "as it was.\n\n## Unreleased\n\n- **A.** B.\n", "'## Unreleased'"),
+        # Without its line towncrier writes a release above the title of the file, and below a
+        # misplaced one it writes it under an older release.
+        ("<!-- towncrier release notes start -->\n\n", "", "it must hold the line"),
+        ("<!-- towncrier", "## 9.9.9 — 2026-11-11\n\n- **A.** B.\n\n<!-- towncrier", "it must hold the line"),
     ],
 )
 def test_an_entry_written_into_the_changelog_itself_is_refused(
-    tmp_path: pathlib.Path, before: str, after: str
+    tmp_path: pathlib.Path, before: str, after: str, said: str
 ) -> None:
     tool = _tool()
     root = _tree(tmp_path, {})
     (root / "CHANGELOG.md").write_text(_CHANGELOG.replace(before, after), encoding="utf-8")
     (problem,) = tool.problems(root)
-    assert problem.startswith("CHANGELOG.md: ")
+    assert problem.startswith("CHANGELOG.md: ") and said in problem
 
 
 def test_one_command_writes_the_release_and_removes_the_notes(tmp_path: pathlib.Path) -> None:

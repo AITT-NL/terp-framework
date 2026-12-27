@@ -69,14 +69,14 @@ def _note_problem(path: pathlib.Path, kinds: list[str]) -> str | None:
 
 
 def _changelog_problem(text: str) -> str | None:
-    if text.count(_START) != 1:
-        return f"it must hold the line {_START.strip()} once, above the newest release"
     above, _, releases = text.partition(_START)
     dated = rf"## {_VERSION} — \d{{4}}-\d\d-\d\d$"
+    if text.count(_START) != 1 or re.search(rf"^{dated}", above, re.MULTILINE):
+        return f"it must hold the line {_START.strip()} once, above the newest release"
     strays = re.findall(rf"^(?!{dated})## .*$", text, re.MULTILINE)
     loose = re.split(rf"^{dated}", releases, maxsplit=1, flags=re.MULTILINE)[0].strip()
-    if strays or loose or re.search(r"^## ", above, re.MULTILINE):
-        found = (strays or loose.splitlines() or ["a release above that line"])[0]
+    if strays or loose:
+        found = (strays or loose.splitlines())[0]
         return (
             f"it holds text outside a dated release ({found!r}); move each entry to a file of "
             "its own in changelog.d, as changelog.d/README.md says"
