@@ -460,6 +460,13 @@ jobs:
       - name: ruff — security backstop (bandit `S`) and pyflakes (`F`), repo-wide
         run: uv run --group lint ruff check .
 
+      # In an __init__.py, ruff reports a name in __all__ that does not exist only with --preview,
+      # so a public name could be lost under a green build (CurrentUserResolver was, in 0.55.0).
+      # This one rule and not all of preview: that reports 145 other things here, and what it
+      # holds changes with each ruff release.
+      - name: ruff — every name a package lists exists
+        run: uv run --group lint ruff check --preview --select F822 .
+
       - name: import-linter — terp.core layer-0 contract
         run: uv run --group lint lint-imports
 
