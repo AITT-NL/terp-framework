@@ -1,7 +1,7 @@
 """Which checks of a ``terp verify`` run stand beside each other, and which run alone (ADR 0260).
 
 Nearly every check waits for a process it started, so the platform's own static checks run in
-lines beside each other. What runs an app's own tests or commands has the machine to itself.
+lines beside each other. App commands run alone unless an independent pair of built-in suites was explicitly enabled.
 """
 
 from __future__ import annotations
@@ -16,6 +16,7 @@ from typing import Any
 
 from terp.cli import cpus
 from terp.cli.programs import ending_what_runs
+from terp.cli.verify_pairs import run_pair, suite_groups
 
 #: The platform's own static checks, in lines: the checks of one line run one after another, the
 #: lines run beside each other. A check that is not here runs alone, after what stands before it in
@@ -55,7 +56,9 @@ def say(text: str) -> None:
     sys.stderr.flush()
 
 
-def run_in_lines(checks: Sequence[Any], run: Callable[[Any], tuple[dict[str, Any], str]]) -> list[dict[str, Any]]:
+def run_in_lines(
+    checks: Sequence[Any], run: Callable[[Any], tuple[dict[str, Any], str]], *, paired: Sequence[str] = (),
+) -> list[dict[str, Any]]:
     """Run each of *checks* with *run*, say what it says at its end, and give the results in the order of *checks*.
 
     At most two lines run beside the main thread's own, and none on one processor. When a check
@@ -63,7 +66,6 @@ def run_in_lines(checks: Sequence[Any], run: Callable[[Any], tuple[dict[str, Any
     """
     results: dict[str, dict[str, Any]] = {}
     stopping = Event()
-    waiting: list[tuple[Future[None], list[Any]]] = []
 
     def follow(line: list[Any]) -> None:
         for check in line:
@@ -79,14 +81,25 @@ def run_in_lines(checks: Sequence[Any], run: Callable[[Any], tuple[dict[str, Any
                 say(said)
 
     helpers = min(2, cpus.usable_cpus() - 1) if cpus.processes_left() >= ROOM else 0
-    with ending_what_runs(stopping, say) as end, ThreadPoolExecutor(max(1, helpers)) as pool:
-        try:
-            for static, stretch in groupby(checks, key=lambda check: helpers > 0 and check.id in _LINE_OF):
-                found: dict[str, list[Any]] = {name: [] for name in LINES} if static else {}
-                for check in stretch:
-                    found.setdefault(_LINE_OF[check.id] if static else "", []).append(check)
-                lines = [line for line in found.values() if line]
-                waiting[:] = [(pool.submit(follow, line), line) for line in lines[1:]]
+
+    def run_group(group: list[Any], *, pair: bool = False) -> None:
+        # Keep one pool live at a time. Retire the helpers at the end of the group
+        # so the CPU masks of a pair never reach the next static check or suite.
+        waiting: list[tuple[Future[None], list[Any]]] = []
+        with ThreadPoolExecutor(helpers) as pool:
+            if pair:
+                if run_pair(pool, [group[0], group[-1]], follow, stopping, end):
+                    follow(group[1:-1])  # Decision examples run alone after both suites.
+                else:
+                    follow(group)
+                return
+            found: dict[str, list[Any]] = {name: [] for name in LINES}
+            for check in group:
+                found[_LINE_OF[check.id]].append(check)
+            lines = [line for line in found.values() if line]
+            try:
+                for line in lines[1:]:
+                    waiting.append((pool.submit(follow, line), line))
                 follow(lines[0])
                 for future, line in waiting:
                     if future.cancel():  # no helper has started it, so the main thread takes it
@@ -94,11 +107,24 @@ def run_in_lines(checks: Sequence[Any], run: Callable[[Any], tuple[dict[str, Any
                 for future, _ in waiting:
                     if not future.cancelled():
                         future.result()
-        except BaseException:
-            stopping.set()
-            while futures.wait([future for future, _ in waiting], 0.1).not_done:
-                end()  # again and again: a check that lost its program may start another one
-            raise
+            except BaseException:
+                stopping.set()
+                while futures.wait([future for future, _ in waiting], 0.1).not_done:
+                    end()  # a check that lost its program may start another one
+                raise
+
+    with ending_what_runs(stopping, say) as end:
+        for static, stretch in groupby(checks, key=lambda check: helpers > 0 and check.id in _LINE_OF):
+            if static:
+                run_group(list(stretch))
+            elif paired and helpers == 2:
+                for group in suite_groups(list(stretch), paired):
+                    if len(group) > 1:
+                        run_group(group, pair=True)
+                    else:
+                        follow(group)
+            else:
+                follow(list(stretch))
     return [results[check.id] for check in checks]
 
 
