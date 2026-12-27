@@ -45,6 +45,8 @@ _START = "<!-- towncrier release notes start -->\n"
 _VERSION = r"\d+\.\d+\.\d+"
 _FENCED = re.compile(r"^ *(`{3,}|~{3,}).*?^ *\1", re.MULTILINE | re.DOTALL)
 _HEADING = re.compile(r"^ {0,3}#{1,6}\s", re.MULTILINE)
+#: An entry or a heading under the file's title, which has no place above the releases.
+_ENTRY = re.compile(r"^ *(?:#{2,6}|[-*+]) .*$", re.MULTILINE)
 
 
 def waiting_notes(root: pathlib.Path) -> list[pathlib.Path]:
@@ -74,9 +76,11 @@ def _changelog_problem(text: str) -> str | None:
     if text.count(_START) != 1 or re.search(rf"^{dated}", above, re.MULTILINE):
         return f"it must hold the line {_START.strip()} once, above the newest release"
     strays = re.findall(rf"^(?!{dated})## .*$", text, re.MULTILINE)
+    # Above the releases stand the title and two paragraphs of introduction.
+    strays += _ENTRY.findall(above) + re.split(r"\n\s*\n", above.strip())[3:]
     loose = re.split(rf"^{dated}", releases, maxsplit=1, flags=re.MULTILINE)[0].strip()
     if strays or loose:
-        found = (strays or loose.splitlines())[0]
+        found = (strays or [loose])[0].splitlines()[0]
         return (
             f"it holds text outside a dated release ({found!r}); move each entry to a file of "
             "its own in changelog.d, as changelog.d/README.md says"

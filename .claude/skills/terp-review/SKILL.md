@@ -198,9 +198,10 @@ change, not in a follow-up. Where the change couples this repository to another
 exists and state the order they must land in. A written rule that `main` itself
 does not follow is a Question for the owner, not a Blocking finding.
 
-**The release note.** In terp-framework, a change that a user may notice brings a
-file in `changelog.d/`, as its README says, and does not touch `CHANGELOG.md`
-(ADR 0286). What an existing app must do goes in an `.upgrade.md` file.
+**The release note.** In terp-framework and terp-runner, a change that a user or a
+host's operator may notice brings a file in `changelog.d/`, as its README says, and
+does not touch `CHANGELOG.md` (terp-framework ADR 0286). What an existing app or a
+host must do goes in an `.upgrade.md` file.
 
 **Scope.** Unrelated reformatting or drive-by edits make a diff unreviewable. A
 guard change bundled with a feature is two changes.

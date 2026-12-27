@@ -25,6 +25,8 @@ _CHANGELOG = """\
 
 What changed.
 
+Where the reasons are.
+
 <!-- towncrier release notes start -->
 
 ## 9.9.8 — 2026-11-10
@@ -103,6 +105,9 @@ def test_a_comment_in_a_code_block_is_not_a_heading(tmp_path: pathlib.Path) -> N
         ("## 9.9.8", "## 9.9.9 — unreleased\n\n- **A.** B.\n\n## 9.9.8", "'## 9.9.9 — unreleased'"),
         ("## 9.9.8", "- **A.** B.\n\n## 9.9.8", "'- **A.** B.'"),
         ("<!-- towncrier", "## Unreleased\n\n- **A.** B.\n\n<!-- towncrier", "'## Unreleased'"),
+        ("<!-- towncrier", "- **A.** B.\n\n<!-- towncrier", "'- **A.** B.'"),
+        ("<!-- towncrier", "**A.** B.\nC.\n\n<!-- towncrier", "'**A.** B.'"),
+        ("reasons are.\n", "reasons are.\n - **A.** B.\n", "' - **A.** B.'"),
         ("as it was.\n", "as it was.\n\n## Unreleased\n\n- **A.** B.\n", "'## Unreleased'"),
         # Without its line towncrier writes a release above the title of the file, and below a
         # misplaced one it writes it under an older release.

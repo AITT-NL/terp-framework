@@ -33,7 +33,8 @@ the change. `terp guide changelog` would have told an app about something it did
    it writes anything.
 3. **The gate refuses what would spoil that section,** in the pull request that brings it: a name
    without a known type, an empty note, a note that begins with a list marker or holds a heading, and
-   text in `CHANGELOG.md` that stands outside a dated release.
+   text in `CHANGELOG.md` that stands outside a dated release, other than the title and the two
+   paragraphs of introduction.
 4. **A tag is refused while a note still waits.** `verify` looks before anything is published and
    names the files. Between releases waiting notes are normal, so the gate does not refuse them, and
    neither does the manual publish of one package.
@@ -62,4 +63,4 @@ the change. `terp guide changelog` would have told an app about something it did
 - An open pull request that still writes in `CHANGELOG.md` gets one more conflict, or a refusal of the
   gate, and moves its entry to a file.
 - The gate does not see an entry that is added by hand to a release that is already out. Repairing an
-  old note there is allowed.
+  old note there is allowed. It does not see a sentence added to the introduction either.
