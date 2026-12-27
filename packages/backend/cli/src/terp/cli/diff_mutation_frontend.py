@@ -242,6 +242,10 @@ def _unfinished(status: str | None, reason: str) -> bool:
     A time-out carries a reason when the mutant never ends (Stryker counts how often a mutant is
     reached, and Terp's plugin the processor time it uses), and none when the clock ran out.
     """
+    # Vitest's own wall-clock limit arrives as an ordinary failed test through
+    # Stryker. A slow test under contention does not prove a mutant was caught.
+    if status == "Killed" and re.search(r"\b(?:Test|Hook) timed out in \d+ms", reason):
+        return True
     return (status == "Timeout" and not reason) or (
         status == "RuntimeError" and _KILLED_FROM_OUTSIDE.search(reason) is not None
     )

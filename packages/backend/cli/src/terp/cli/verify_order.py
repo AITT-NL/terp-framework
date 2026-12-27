@@ -1,7 +1,7 @@
 """Which checks of a ``terp verify`` run stand beside each other, and which run alone (ADR 0260).
 
 Nearly every check waits for a process it started, so the platform's own static checks run in
-lines beside each other. What runs an app's own tests or commands has the machine to itself.
+lines beside each other. App commands run alone unless an independent pair of built-in suites was explicitly enabled.
 """
 
 from __future__ import annotations
@@ -16,6 +16,7 @@ from typing import Any
 
 from terp.cli import cpus
 from terp.cli.programs import ending_what_runs
+from terp.cli.verify_pairs import run_suites
 
 #: The platform's own static checks, in lines: the checks of one line run one after another, the
 #: lines run beside each other. A check that is not here runs alone, after what stands before it in
@@ -55,7 +56,9 @@ def say(text: str) -> None:
     sys.stderr.flush()
 
 
-def run_in_lines(checks: Sequence[Any], run: Callable[[Any], tuple[dict[str, Any], str]]) -> list[dict[str, Any]]:
+def run_in_lines(
+    checks: Sequence[Any], run: Callable[[Any], tuple[dict[str, Any], str]], *, paired: Sequence[str] = (),
+) -> list[dict[str, Any]]:
     """Run each of *checks* with *run*, say what it says at its end, and give the results in the order of *checks*.
 
     At most two lines run beside the main thread's own, and none on one processor. When a check
@@ -82,6 +85,9 @@ def run_in_lines(checks: Sequence[Any], run: Callable[[Any], tuple[dict[str, Any
     with ending_what_runs(stopping, say) as end, ThreadPoolExecutor(max(1, helpers)) as pool:
         try:
             for static, stretch in groupby(checks, key=lambda check: helpers > 0 and check.id in _LINE_OF):
+                if not static and paired and helpers == 2:
+                    run_suites(list(stretch), paired, follow, stopping, end)
+                    continue
                 found: dict[str, list[Any]] = {name: [] for name in LINES} if static else {}
                 for check in stretch:
                     found.setdefault(_LINE_OF[check.id] if static else "", []).append(check)

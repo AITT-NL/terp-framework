@@ -831,9 +831,13 @@ def app_declared_checks(root: pathlib.Path) -> tuple[tuple[VerifyCheck, str], ..
     ``package-boundaries``: the same conditional-on-declaration adoption, now
     without the platform having to have anticipated the tool.
     """
+    return declared_checks_from_manifest(_project_manifest(root))
+
+
+def _project_manifest(root: pathlib.Path) -> dict:
     manifest = root / "pyproject.toml"
     if not manifest.is_file():
-        return ()
+        return {}
     try:
         declared = tomllib.loads(manifest.read_text(encoding="utf-8"))
     except (OSError, tomllib.TOMLDecodeError) as exc:
@@ -841,22 +845,30 @@ def app_declared_checks(root: pathlib.Path) -> tuple[tuple[VerifyCheck, str], ..
             f"pyproject.toml is unreadable ({exc}), so whether this app declares "
             "checks of its own cannot be established"
         ) from exc
-    return declared_checks_from_manifest(declared)
+    return declared
+
+
+def _verify_options(declared: dict) -> dict:
+    table = ((declared.get("tool") or {}).get("terp") or {}).get("verify", {})
+    if not isinstance(table, dict):
+        raise _declaration_error("[tool.terp.verify] is not a table")
+    unknown = sorted(set(table) - {"checks", "pinned", "paired_checks"})
+    if unknown:
+        raise _declaration_error(
+            f"[tool.terp.verify] has unknown key(s) {', '.join(unknown)}; its keys are "
+            "`checks`, `pinned` and `paired_checks`"
+        )
+    pairs = table.get("paired_checks", [])
+    if not isinstance(pairs, list) or any(pair not in ("tests", "mutations") for pair in pairs):
+        raise _declaration_error("`paired_checks` must be a list containing only 'tests' or 'mutations'")
+    if problem := pinned_problem(table.get("pinned")):
+        raise _declaration_error(problem)
+    return table
 
 
 def declared_checks_from_manifest(declared: dict) -> tuple[tuple[VerifyCheck, str], ...]:
     """Read check declarations from an already parsed project manifest, including a signed tree."""
-    table = ((declared.get("tool") or {}).get("terp") or {}).get("verify") or {}
-    if not isinstance(table, dict):
-        raise _declaration_error("[tool.terp.verify] is not a table")
-    unknown = sorted(set(table) - {"checks", "pinned"})
-    if unknown:
-        raise _declaration_error(
-            f"[tool.terp.verify] has unknown key(s) {', '.join(unknown)}; its keys are "
-            "`checks` and `pinned`"
-        )
-    if problem := pinned_problem(table.get("pinned")):
-        raise _declaration_error(problem)
+    table = _verify_options(declared)
     entries = table.get("checks", [])
     if not isinstance(entries, list):
         raise _declaration_error("`checks` must be a list of tables")
@@ -2044,7 +2056,6 @@ def run_verify_command(
         )
     project_root = pathlib.Path(root).resolve()
     resolved = profile_checks(profile, project_root)
-    manifest = verify_manifest(profile, project_root)
     checks = list(resolved)
     selected = [name for name in (only or []) if name]
     if selected:
@@ -2059,7 +2070,7 @@ def run_verify_command(
 
     if list_only:
         if fmt == "json":
-            print(json.dumps(manifest, indent=2))
+            print(json.dumps(verify_manifest(profile, project_root), indent=2))
         else:
             print(f"profile {profile}:")
             for check in resolved:
@@ -2169,8 +2180,9 @@ def run_verify_command(
             **extra,
         }, said
 
+    paired = [] if profile == "quick" else _verify_options(_project_manifest(project_root)).get("paired_checks", [])
     with one_inspection(project_root, checks):
-        results = run_in_lines(checks, run_one)
+        results = run_in_lines(checks, run_one, paired=paired)
     all_ok = all(result["ok"] for result in results)
 
     if fmt == "json":
