@@ -764,6 +764,16 @@ def test_an_app_with_no_lease_store_reconciles_exactly_as_before(env: object) ->
     assert [run.status for run in _runs(env)] == [STATUS_SUCCEEDED, STATUS_SUCCEEDED]
 
 
+def test_without_a_lease_store_a_sync_leaves_a_running_run_alone(env: object) -> None:
+    # Nobody can say here whether the other run belongs to a worker that is still busy.
+    with Session(env) as session:  # type: ignore[arg-type]
+        seed_row(session, SyncRun(tenant_scope="global", source=_ENTITY, status=STATUS_RUNNING))
+        session.commit()
+    register_sync_source(_FakeSource([_page()]))
+    _run(env)
+    assert sorted(run.status for run in _runs(env)) == [STATUS_RUNNING, STATUS_SUCCEEDED]
+
+
 def test_a_push_holds_the_same_source_lease_as_a_pull(
     env: object, lease_clock: _LeaseClock
 ) -> None:

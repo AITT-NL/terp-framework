@@ -14,19 +14,21 @@ from sqlmodel import Session, SQLModel, create_engine, select
 
 from terp.core import (
     BaseSchema, JobCatalog, JobDefinition, JobEnvelope, LeaseHeldError, LeaseLostError,
+    write_transaction,
 )
 from terp.core._internal.job_runtime import run_job
 from terp.core._internal.session_guard import WriteGuardedSession, fresh_write_scope
 from terp.core.jobs import configure_jobs
 from terp.core.leases import configure_leases, reset_leases_runtime
-from terp.capabilities.leases import DatabaseLeaseStore, ResourceLease
+from terp.capabilities.leases import DatabaseLeaseStore, ResourceLease, reap_expired_leases
 from terp.capabilities.sync import (
-    STATUS_FAILED, SyncError, SyncMapping, SyncRecordLog, SyncRun,
+    STATUS_FAILED, STATUS_RUNNING, STATUS_SUCCEEDED, SyncError, SyncMapping, SyncRecordLog, SyncRun,
 )
 from terp.capabilities.sync.leasing import (
-    SYNC_LEASE_TTL_SECONDS, hold_source, sync_source_resource,
+    STALE_RUN_ERROR, SYNC_LEASE_TTL_SECONDS, hold_source, sync_source_resource,
 )
-from terp.capabilities.sync.service import SyncService
+from terp.capabilities.sync.schemas import SyncRunUpdate
+from terp.capabilities.sync.service import SyncService, runs_service
 
 from .test_sync import (
     _Customer, _CustomerCreate, _CustomerService, _FakeSource,
@@ -68,6 +70,14 @@ def postgres_engine(terp_pg_url):
     engine = create_engine(terp_pg_url, connect_args={
         "options": "-c lock_timeout=5000 -c statement_timeout=10000",
     })
+    _tables(engine)
+    yield engine
+    engine.dispose()
+
+
+@pytest.fixture
+def database(terp_db_url):
+    engine = create_engine(terp_db_url)
     _tables(engine)
     yield engine
     engine.dispose()
@@ -297,3 +307,163 @@ def test_postgres_shared_physical_connection_is_refused_before_business_commit(t
             assert observer.exec(select(ResourceLease)).all() == []
     finally:
         engine.dispose()
+
+
+def _open_run(engine, *, source="customers", tenant_scope="global"):
+    with WriteGuardedSession(engine) as session:
+        return runs_service().open(
+            session, tenant_scope=tenant_scope, tenant_id=None, source=source,
+        ).id
+
+
+def _abandoned_run(engine, custody):
+    """The run of a worker that died: still ``running``, and its lease has expired."""
+    clock, store = custody
+    with Session(engine) as session:
+        store.acquire(session, _resource(), holder="dead", ttl_seconds=SYNC_LEASE_TTL_SECONDS)
+    run_id = _open_run(engine)
+    clock.advance(SYNC_LEASE_TTL_SECONDS + 1)
+    return run_id
+
+
+def _verdicts(engine):
+    with Session(engine) as session:
+        return {run.id: (run.status, run.error) for run in session.exec(select(SyncRun)).all()}
+
+
+@pytest.mark.parametrize("direction", ["pull", "push"])
+def test_the_next_sync_closes_the_run_a_dead_worker_left(database, custody, direction):
+    dead = _abandoned_run(database, custody)
+    other_source = _open_run(database, source="orders")
+    other_tenant = _open_run(database, tenant_scope=str(uuid.uuid4()))
+    source = _FakeSource([_page()]) if direction == "pull" else _PushSource(1)
+
+    with WriteGuardedSession(database) as session:
+        following = getattr(SyncService(), direction)(session, source).id
+
+    assert _verdicts(database) == {
+        dead: (STATUS_FAILED, STALE_RUN_ERROR),
+        other_source: (STATUS_RUNNING, None),
+        other_tenant: (STATUS_RUNNING, None),
+        following: (STATUS_SUCCEEDED, None),
+    }
+
+
+def test_a_job_closes_the_abandoned_run_when_it_commits(database, custody):
+    dead = _abandoned_run(database, custody)
+
+    def failing(ctx, _):
+        SyncService().pull(ctx.session, _FakeSource([_page()]))
+        raise SyncError("the job failed after its sync")
+
+    with pytest.raises(SyncError, match="after its sync"):
+        _execute(database, failing)
+    assert _verdicts(database) == {dead: (STATUS_RUNNING, None)}
+
+    _execute(database, lambda ctx, _: SyncService().pull(ctx.session, _FakeSource([_page()])))
+    verdicts = _verdicts(database)
+    assert verdicts.pop(dead) == (STATUS_FAILED, STALE_RUN_ERROR)
+    assert list(verdicts.values()) == [(STATUS_SUCCEEDED, None)]
+
+
+@pytest.mark.parametrize("direction", ["pull", "push"])
+def test_a_late_worker_keeps_the_verdict_of_its_successor(database, custody, direction):
+    clock, _ = custody
+
+    def successor():
+        clock.advance(SYNC_LEASE_TTL_SECONDS + 1)
+        with WriteGuardedSession(database) as session:
+            SyncService().pull(session, _FakeSource([_page()]))
+
+    class LatePull(_FakeSource):
+        def pull(self, cursor):
+            successor()
+            return _page()
+
+    class LatePush(_PushSource):
+        def push(self, session):
+            successor()
+            return 1
+
+    late = LatePull([]) if direction == "pull" else LatePush(1)
+    with WriteGuardedSession(database) as session, pytest.raises(LeaseLostError):
+        getattr(SyncService(), direction)(session, late)
+    assert sorted(_verdicts(database).values()) == [
+        (STATUS_FAILED, STALE_RUN_ERROR), (STATUS_SUCCEEDED, None),
+    ]
+
+
+def _following_sync(engine):
+    with fresh_write_scope(), WriteGuardedSession(engine) as session:
+        return SyncService().pull(session, _FakeSource([_page()])).status
+
+
+def test_postgres_a_sync_does_not_wait_for_a_late_worker_that_closes_its_own_run(
+    postgres_engine, custody,
+):
+    engine = postgres_engine
+    late = _abandoned_run(engine, custody)
+    with WriteGuardedSession(engine) as session, write_transaction(session):
+        run = runs_service().get(session, late)
+        runs_service().update(session, late, SyncRunUpdate(
+            status=STATUS_FAILED, error="its own verdict", version=run.version,
+        ))
+        # The late worker has not committed yet. Waiting for it would end in a lock timeout.
+        assert _following_sync(engine) == STATUS_SUCCEEDED
+    verdicts = _verdicts(engine)
+    assert verdicts.pop(late) == (STATUS_FAILED, "its own verdict")
+    assert list(verdicts.values()) == [(STATUS_SUCCEEDED, None)]
+
+
+@pytest.mark.parametrize("successor", ["reaper", "next-sync"])
+def test_postgres_a_stalled_job_does_not_hold_up_who_takes_over(postgres_engine, custody, successor):
+    engine = postgres_engine
+    clock, store = custody
+    dead = _abandoned_run(engine, custody)
+
+    class Stalled(_FakeSource):
+        def pull(self, cursor):
+            # The job has closed the dead run, not committed yet, and its own lease expires.
+            clock.advance(SYNC_LEASE_TTL_SECONDS + 1)
+            if successor == "reaper":
+                with fresh_write_scope(), WriteGuardedSession(engine) as session:
+                    assert reap_expired_leases(session, store).recovered == 1
+            else:
+                assert _following_sync(engine) == STATUS_SUCCEEDED
+            return _page()
+
+    with pytest.raises(LeaseLostError):
+        _execute(engine, lambda ctx, _: SyncService().pull(ctx.session, Stalled([])))
+    # The stalled job is undone, so the sync after it closes the dead run.
+    assert _following_sync(engine) == STATUS_SUCCEEDED
+    assert _verdicts(engine)[dead] == (STATUS_FAILED, STALE_RUN_ERROR)
+
+
+def test_a_caught_source_error_stays_when_the_next_sync_follows_at_once(
+    database, custody, monkeypatch,
+):
+    _, store = custody
+    release = store.release
+    followed = []
+
+    def release_then_sync(session, lease):
+        released = release(session, lease)
+        if not followed:
+            followed.append(True)
+            assert _following_sync(database) == STATUS_SUCCEEDED
+        return released
+
+    class Broken(_FakeSource):
+        def pull(self, cursor):
+            raise SyncError("the source is down")
+
+    def handler(ctx, _):
+        with pytest.raises(SyncError):
+            SyncService().pull(ctx.session, Broken([]))
+
+    monkeypatch.setattr(store, "release", release_then_sync)
+    _execute(database, handler)
+    assert followed
+    assert sorted(_verdicts(database).values()) == [
+        (STATUS_FAILED, "the source is down"), (STATUS_SUCCEEDED, None),
+    ]
