@@ -4,7 +4,9 @@ The line selector is this check's own, because mutmut selects tests by function 
 functions. This module reads the change from Git (the change base the business-rule checks read,
 under the roots the architecture gate scans), keeps the Python lines it adds or edits, and names the
 functions holding one by mutmut's own names, mirroring mutmut's selection: what it never mutates is
-named with the reason, never passed over. :mod:`terp.cli.diff_mutation` runs mutmut and judges.
+named with the reason, never passed over. It also reads which lines a mutant alters, because
+mutmut gives the place of a whole call for each of its arguments. :mod:`terp.cli.diff_mutation`
+runs mutmut and judges.
 """
 
 from __future__ import annotations
@@ -17,6 +19,7 @@ import shutil
 import subprocess
 import tomllib
 from collections.abc import Callable, Iterable
+from typing import Any
 
 _HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
 
@@ -252,9 +255,67 @@ def touched_functions(
     return mutated, sorted(unmutated)
 
 
+def _alike(one: Iterable[str], other: Iterable[str]) -> int:
+    """How many lines the two have in common before the first that differs."""
+    count = 0
+    for mine, theirs in zip(one, other, strict=False):
+        if mine != theirs:
+            break
+        count += 1
+    return count
+
+
+def altered_lines(source: str, made: Any) -> dict[str, tuple[int, int]]:
+    """The first and the last line of *source* that each mutant of *made* alters, by mutmut's name.
+
+    *made* is what mutmut's ``mutate_file_contents`` gives for *source*. Its own place for a mutant
+    is the expression it changed, which for a missing argument is the whole call: one line written
+    in a call of twenty would answer for the nineteen it was added to. So the mutant's text is
+    held beside that of the function it was made from. A line taken away from between equal ones
+    could be any of them, and all of them count. Where mutmut's copy is not found in *source*, its own
+    place stands, which asks about more lines and never about fewer.
+    """
+    written, copied = source.split("\n"), made.code.split("\n")
+
+    def copy_of(name: str) -> list[str]:
+        span = made.line_span_by_function_name[name]
+        return copied[span.start - 1 : span.end]
+
+    def start(name: str, within: int) -> int | None:
+        """The line of *source* that the text of the function *within* starts on: found by the lines
+        after its ``def``, which mutmut copies as they stand."""
+        original = copy_of(name)
+        head = next(at for at, line in enumerate(original) if name in line)
+        body = original[head + 1 :]
+        for at in range(max(1, within - len(body)), within + 1):
+            if written[at : at + len(body)] == body:
+                return at - head
+        return None
+
+    starts: dict[str, int | None] = {}
+    lines: dict[str, tuple[int, int]] = {}
+    for name, span in made.source_span_by_mutant_name.items():
+        unmutated = f"{name.rpartition('__mutmut_')[0]}__mutmut_orig"
+        if unmutated not in starts:
+            starts[unmutated] = start(unmutated, span.start_line)
+        first = starts[unmutated]
+        if first is None:
+            lines[name] = (span.start_line, span.end_line)
+            continue
+        original = [line.replace(unmutated, "") for line in copy_of(unmutated)]
+        mutant = [line.replace(name, "") for line in copy_of(name)]
+        above, below = _alike(original, mutant), _alike(reversed(original), reversed(mutant))
+        # Within mutmut's own place: it writes ``in`` anew with the line break in front of it.
+        lines[name] = (
+            max(span.start_line, first + min(above, len(mutant) - below)),
+            min(span.end_line, first + max(above, len(original) - below - 1)),
+        )
+    return lines
+
 
 __all__ = [
     "MutationError",
+    "altered_lines",
     "change_base",
     "changed_lines",
     "code_lines",

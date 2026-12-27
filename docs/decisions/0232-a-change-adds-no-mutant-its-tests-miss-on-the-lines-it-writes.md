@@ -2,7 +2,8 @@
 
 - **Status:** Accepted on 2026-12-05, with framework 0.50.0, where it is built. Decisions 9
   and 10 added on 2026-12-06. *What is built* names the tests that hold each part. *Not done*
-  names what this decision leaves for later.
+  names what this decision leaves for later. Decision 3 repaired on 2026-12-27: a mutant is
+  judged by the lines it alters, where mutmut's own place for it asked about more.
 - **Date:** 2026-12-05.
 - **Amended by:** [ADR 0258](0258-a-mutant-that-ran-out-of-time-is-not-a-caught-one-and-the-mutation-checks-ask-less.md)
   (2026-12-23), decisions 1, 3 and 8: a mutant whose tests ran out of time has no verdict and is
@@ -22,7 +23,7 @@
 1. **`terp verify --profile full` and `--profile release` run `diff-mutation`, and it answers
    the `test-adequacy` lane.** For each Python line a change adds or edits, it asks whether a
    test would fail if that line were wrong. A mutant (one small change to a line: `<` for `<=`,
-   `and` for `or`, a constant moved by one) that touches a changed line is detected when a test
+   `and` for `or`, a constant moved by one) that alters a changed line is detected when a test
    fails on it, it times out, or it crashes the test process. It is red when it survives every
    test that runs it, when no test runs it, and when it was skipped, caught only by a type check
    or not run at all: a verdict the check cannot read is not a pass. The red report names each
@@ -46,8 +47,13 @@
    app's test paths, and runs `mutmut run` there with the project's own interpreter, naming
    only the functions that hold a changed line. mutmut selects each mutant's tests by which
    ones ran its function, and stops at the first that fails; the check then reads mutmut's
-   per-mutant record (its source span and exit code) and judges only the mutants on changed
-   lines. An app's own `[tool.mutmut]` is refused, because a second configuration is a second
+   per-mutant record and judges only the mutants that alter a changed line. Which lines those are
+   it reads by holding the mutant's text beside the function's. mutmut's own place (its source
+   span) is the expression that changed, and for an argument emptied or left out that is the
+   whole call: an app that added one line to the template's `create_app(...)` answered for every
+   argument the template wrote. That span is used only where mutmut's copy of the function cannot
+   be found in the file, since it asks about more lines and never about fewer. A finding names the
+   first changed line its mutant alters. An app's own `[tool.mutmut]` is refused, because a second configuration is a second
    place to take code out of the question. mutmut is a dev dependency, in the template from
    this release, held to `>=3.10.0,<4`: 3.10 is the release the check is built and tested
    against, and a major release may move the record it reads.
@@ -97,7 +103,7 @@
    own Stryker configuration file (any name Stryker reads by itself,
    `{,.}stryker{.conf,.config}.*`) is refused. Stryker makes a mutant only when it lies wholly
    within a range, so here a mutant that spans a written line and one the change did not write
-   is not made, where in Python it is judged when it touches a written line: a block-statement
+   is not made, where in Python it is judged when it alters a written line: a block-statement
    mutant of a whole function is not this change's question when the change edited one line of
    it. Stryker runs the whole suite once, not only the tests vitest finds related to the written
    files (`related: false`), so a file no test imports is still asked about, and each of its
@@ -175,7 +181,7 @@ costs mutants times test time. Judging only the lines a change writes makes the 
 change and the debt follow its author.
 
 mutmut selects tests by function, not by line, so the line selector is this check's own: it
-names the functions to mutate and judges the mutants whose span touches a changed line. mutmut's
+names the functions to mutate and judges the mutants that alter a changed line. mutmut's
 own Git change detection was not used, because it picks its own base and mutates whole functions;
 `mutate_only_covered_lines` was not used, because it would drop exactly the changed lines no test
 runs, which are the first finding this check exists to make.
@@ -288,6 +294,9 @@ function, so a full run of the framework is hours, and no single change should p
   there is no record any more, and no such command.
 - **What mutmut does not mutate is not judged** (decision 5). That is mutmut's limit; it is said,
   never passed over, and not counted.
+- **An argument on a line of its own is not asked about when only the call around it changes.** A
+  change that calls another function with the same arguments wrote one line, and answers for that
+  one, as decision 2 has it and as Stryker's ranges already do in the frontend.
 
 ## Alternatives
 
