@@ -40,8 +40,27 @@ the field, then run the full profile. A populated column blocks downgrade.
       );
       <DataView repository={repo} columns={columns} viewId="notes.list" />
 - Server-side (large collections — let the backend paginate/sort/filter):
-      const repo = useMemo(() => new HttpDataViewRepository({...}), [client]);
-  and keep query state in the URL with useServerDataView.
+      const repo = useMemo(
+        () =>
+          new HttpDataViewRepository<InvoiceRead>({
+            getRowId: (i) => i.id,
+            search: false, // the endpoint has no search: no search box
+            sort: ["due_on"], // the columns it sorts; false when it sorts none
+            request: async ({ skip, limit, sort }, signal) => {
+              const page = unwrap(
+                await client.GET("/api/v1/invoices/", {
+                  params: { query: { skip, limit, sort } },
+                  signal,
+                }),
+              );
+              return { items: page.items, total: page.total };
+            },
+          }),
+        [client],
+      );
+  and keep query state in the URL with useServerDataView. Always say `sort`: only the columns
+  it names get a sort button. Left out, every header is one, also where the request drops the
+  sort and no row moves. The names are the service's SortFields (terp guide service).
 - Columns declare {id, header, accessor?, cell?, enableSorting?, meta?} — `id` is the
   column key the repository's getValue receives, `accessor` reads the value and `cell`
   renders it; header text is UiText. There is no `keyField` prop: row identity is
