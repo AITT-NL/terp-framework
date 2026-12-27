@@ -106,8 +106,9 @@ export function ConfirmDialog({
         }
       }}
       onClick={(event) => {
-        // A click on the backdrop targets the <dialog> element itself.
-        if (event.target === dialogRef.current && isPending !== true) {
+        // A click on the backdrop targets the <dialog> element itself. The second click of a
+        // double click lands there too when the first one opened the dialog, and is no answer.
+        if (event.target === dialogRef.current && event.detail < 2 && isPending !== true) {
           onOpenChange(false);
         }
       }}

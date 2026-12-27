@@ -25,3 +25,18 @@ it("submits the latest multi-field edit and keeps the next draft made during tha
   expect(result.current.draft).toEqual(next);
   expect(result.current.submitting).toBe(false);
 });
+
+it("says whether there is something to lose: typed, taken back, refused, saved", async () => {
+  const { result } = renderHook(() => useCreateDraft({ name: "", note: "" }));
+  const type = (name: string) => act(() => result.current.setDraft({ ...result.current.draft, name }));
+  expect(result.current.unsaved).toBe(false);
+  type("One");
+  expect(result.current.unsaved).toBe(true);
+  type("");
+  expect(result.current.unsaved).toBe(false);
+  type("Two");
+  await act(() => result.current.submit(() => Promise.reject(new Error("Taken"))).catch(() => undefined));
+  expect(result.current.unsaved).toBe(true);
+  await act(() => result.current.submit(() => Promise.resolve()));
+  expect(result.current.unsaved).toBe(false);
+});
