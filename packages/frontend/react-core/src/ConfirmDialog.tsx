@@ -129,6 +129,10 @@ export function ConfirmDialog({
       // no dangling idref.
       aria-describedby={description !== undefined ? descriptionId : undefined}
       onCancel={(event) => {
+        // Not of this dialog: a field in it whose file picker was closed without a choice.
+        if (event.target !== event.currentTarget) {
+          return;
+        }
         // Escape: stay controlled — never let the platform close the element itself.
         event.preventDefault();
         if (!isPending) {

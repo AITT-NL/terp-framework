@@ -144,6 +144,17 @@ describe("ConfirmDialog", () => {
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
+  it("stays when somebody closes the file picker of a field in it without a choice", () => {
+    // That is a "cancel" too. It comes up from the field to the dialog, and is no Escape.
+    const onOpenChange = vi.fn();
+    render(
+      <ConfirmDialog open onOpenChange={onOpenChange} onConfirm={() => {}} title="Replace the logo?"
+        description={<input type="file" aria-label="Logo" />} />,
+    );
+    fireEvent(screen.getByLabelText("Logo"), new Event("cancel", { bubbles: true }));
+    expect(onOpenChange).not.toHaveBeenCalled();
+  });
+
   it("blocks Escape and backdrop dismissal and disables buttons while pending", () => {
     const onOpenChange = vi.fn();
     render(
