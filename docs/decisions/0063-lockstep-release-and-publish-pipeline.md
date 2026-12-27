@@ -57,7 +57,10 @@ way a client does.**
   proves the artifacts install and work.
 - The template's `^0.1.0` pins are now real: they match the lockstep version by test,
   and the acceptance job resolves them from staged artifacts exactly as a client would
-  from the index.
+  from the index. (Amended 2026-12-27: the template pins these exactly, without the `^`,
+  as it pins the backend. A new app has no lock yet, so its first `npm install` took
+  0.55.1 through `^0.55.0` beside a 0.55.0 backend, and `platform-install` was red before
+  anyone had changed a line. Between the published packages the `^` stays.)
 - Version bumps touch every manifest in one commit (the gate enforces it); per-package
   independent versioning is explicitly rejected for now — revisit only if a package
   needs to break compatibility alone.

@@ -569,7 +569,7 @@ def test_a_frontend_package_left_behind_fails_the_gate(
     assert exit_code == 1
     assert "frontend/package.json" in output
     assert "@terpjs/react-core" in output
-    assert "^0.6.0" in output, "the failure must state the fix"
+    assert "pin 0.6.0" in output, "the failure must state the fix"
 
     _write_manifest(
         tmp_path / "frontend" / "package.json", {"@terpjs/react-core": "^0.6.0"}
@@ -650,6 +650,35 @@ def test_a_stale_installed_copy_fails_even_when_the_range_is_right(
     exit_code, output = _run_platform_install(tmp_path)
     assert exit_code == 1
     assert "installed at 0.5.7" in output
+
+
+@pytest.mark.parametrize(
+    ("declared", "advice"),
+    [
+        ("^0.6.0", "installed at 0.6.1 — pin 0.6.0, without the ^"),
+        ("0.6.0", "installed at 0.6.1 — refresh node_modules"),
+    ],
+)
+def test_a_later_patch_taken_through_a_caret_is_told_to_pin_exactly(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, declared: str, advice: str
+) -> None:
+    """`npm install` alone takes 0.6.1 again through ``^0.6.0``, so advising only that
+    sends the reader round in a circle. An exact pin needs nothing but the install."""
+    _backend_consistent_at(monkeypatch, "0.6.0")
+    _write_manifest(
+        tmp_path / "frontend" / "package.json", {"@terpjs/react-core": declared}
+    )
+    installed = (
+        tmp_path / "frontend" / "node_modules" / "@terpjs" / "react-core" / "package.json"
+    )
+    installed.parent.mkdir(parents=True)
+    installed.write_text(
+        json.dumps({"name": "@terpjs/react-core", "version": "0.6.1"}), encoding="utf-8"
+    )
+    exit_code, output = _run_platform_install(tmp_path)
+    assert exit_code == 1
+    assert advice in output
+    assert "to ^0.6.0" not in output
 
 
 def test_an_unreadable_manifest_is_not_a_lockstep_verdict(
