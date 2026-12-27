@@ -2,6 +2,8 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  isNotFound,
+  CatchBoundary,
   Link,
   Outlet,
   useNavigate,
@@ -11,6 +13,7 @@ import {
   useRouterState,
   useSearch,
   type AnyRoute,
+  type ErrorComponentProps,
   type RouterHistory,
 } from "@tanstack/react-router";
 import type { ComponentType, ReactNode } from "react";
@@ -29,7 +32,7 @@ import { brandMark } from "./BrandMark";
 import { AppShell } from "./AppShell";
 import { rankIn } from "./capabilities";
 import { SwitchTenant } from "./ChooseTenant";
-import { ErrorState } from "./ErrorState";
+import { ErrorState, describeError } from "./ErrorState";
 import { Page } from "./Page";
 import { ProfileView } from "./ProfileView";
 import type {
@@ -58,6 +61,8 @@ import {
   useRouteSearchIndex,
 } from "./routeSearch";
 import { useAuth } from "./TerpProvider";
+import { Code } from "./typography";
+import { Button } from "./ui/Button";
 import { UserMenu } from "./UserMenu";
 import { useStrings } from "./uiText";
 
@@ -419,7 +424,7 @@ function DefaultUnauthorized() {
   return <p>{useStrings().unauthorized}</p>;
 }
 
-/** The page for an address whose value is not of the kind that its route declares (ADR 0277). */
+/** The page for an address of nothing: a value of another kind (ADR 0277), or a screen that throws `notFound()`. */
 function InvalidAddress() {
   const strings = useStrings();
   return (
@@ -427,6 +432,34 @@ function InvalidAddress() {
       <ErrorState title={strings.errorCodeNotFound} />
     </Page>
   );
+}
+
+/**
+ * What stands in the place of a screen that failed: it threw, or a part of it could not be loaded.
+ * Only the screen is replaced, so the menu stays and leads on. When the shell itself fails, this is
+ * all there is. React has already written the error to the console, and only development shows it.
+ */
+function ScreenFailed({ error }: { error: unknown }) {
+  const strings = useStrings();
+  return (
+    <Page title={strings.errorTitle}>
+      <ErrorState
+        title={strings.pageFailedTitle}
+        description={strings.pageFailedDescription}
+        action={<Button onClick={() => window.location.reload()}>{strings.reloadPage}</Button>}
+      />
+      {import.meta.env.DEV && <Code block>{describeError(error) ?? String(error)}</Code>}
+    </Page>
+  );
+}
+
+/**
+ * What the boundary around a screen shows: the router's page for a failure, which is
+ * {@link ScreenFailed} unless the app set its own. A screen that throws `notFound()` did not fail.
+ */
+function InsteadOfScreen(props: ErrorComponentProps) {
+  const Failed = useRouter().options.defaultErrorComponent ?? ScreenFailed;
+  return isNotFound(props.error) ? <InvalidAddress /> : <Failed {...props} />;
 }
 
 /**
@@ -652,11 +685,13 @@ export function buildAppRouter(
     const kinds = declarations.get(canonicalRoutePath(path));
     const recoveryName = declaration.invalidParamsView;
     function RouteComponent() {
+      const router = useRouter();
       const user = useAuth().currentUser();
       // The trail's memory, bound to the path THIS view's match is at (ADR 0173): the leaf is
       // remembered as this page's name, never as the name of a location the router has moved on to.
       const trailLabels = useContext(TrailLabelsContext);
-      const { pathname: ownPath, params } = useMatch({ strict: false });
+      const match = useMatch({ strict: false });
+      const { pathname: ownPath, params } = match;
       const memory = useMemo(
         () => (trailLabels === null ? null : trailMemory(trailLabels, ownPath)),
         [trailLabels, ownPath],
@@ -672,13 +707,22 @@ export function buildAppRouter(
       if (invalid && !recoveryName) return <InvalidAddress />;
       const name = invalid ? recoveryName! : viewName;
       return (
-        <RouteSearchContext.Provider value={searchKeys}>
-          <TrailMemoryContext.Provider value={memory}>
-            <LayoutContractContext.Provider value={layoutContract}>
-              <ScreenFrame key={name} name={name} Screen={invalid ? options.views[name]! : View} />
-            </LayoutContractContext.Provider>
-          </TrailMemoryContext.Provider>
-        </RouteSearchContext.Provider>
+        // Each navigation makes a new match, so choosing the same menu entry tries the screen again.
+        <CatchBoundary
+          getResetKey={() => match}
+          errorComponent={InsteadOfScreen}
+          onCatch={(error, info) => {
+            if (!isNotFound(error)) router.options.defaultOnCatch?.(error, info);
+          }}
+        >
+          <RouteSearchContext.Provider value={searchKeys}>
+            <TrailMemoryContext.Provider value={memory}>
+              <LayoutContractContext.Provider value={layoutContract}>
+                <ScreenFrame key={name} name={name} Screen={invalid ? options.views[name]! : View} />
+              </LayoutContractContext.Provider>
+            </TrailMemoryContext.Provider>
+          </RouteSearchContext.Provider>
+        </CatchBoundary>
       );
     }
 
@@ -744,5 +788,5 @@ export function buildAppRouter(
   }
 
   const routeTree = rootRoute.addChildren(childRoutes);
-  return createRouter({ routeTree, history: options.history });
+  return createRouter({ routeTree, history: options.history, defaultErrorComponent: ScreenFailed });
 }

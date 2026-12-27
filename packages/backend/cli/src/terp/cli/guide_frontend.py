@@ -38,6 +38,10 @@ Frontend module screens (@terpjs/react-core)
   DashboardPage / FormPage / SettingsPage / SplitPage / WorkspacePage); buildAppRouter
   refuses an unframed view at runtime, fail closed. An app can ratchet
   further with an opt-in slot-typed layout contract (terp guide layouts).
+- A screen that throws, or a part of it that cannot be loaded, is replaced by a page that
+  says so and offers to reload. The menu stays, so do not write an error boundary for this.
+  The error goes to the console; only development shows its text.
+  `terp verify --profile full` names it.
 - Route paths and params are CHECKED, from generated types (ADR 0092). The router is built
   at runtime from the manifests, so nothing type-checks a path or a param name until you
   generate the table from those manifests:
