@@ -26,6 +26,12 @@ function useName(id: string): string | null {
   return names[id] ?? null;
 }
 
+/** A page that reads its record again after a change, and shows only that it does so in the meantime. */
+function Stock() {
+  const name = useName("stock");
+  return <Page title="Stock" isLoading={name === null}><button onClick={() => { delete names.stock; tell(); }}>Count again</button></Page>;
+}
+
 function Go({ to, search, children }: { to: string; search?: Record<string, string>; children: string }) {
   const navigate = useTerpNavigate();
   return <button onClick={() => void navigate({ to, search })}>{children}</button>;
@@ -70,6 +76,7 @@ const views: Record<string, ComponentType> = {
   ),
   Order,
   Report,
+  Stock,
   Task,
   Slow: () => useName("slow") === null ? <p>one moment</p> : <Page title="Slow">rows</Page>,
   Find: () => <Page title="Find"><Input autoFocus aria-label="Order number" /></Page>,
@@ -85,7 +92,7 @@ const manifest: ModuleManifest = {
   name: "desk",
   routes: [
     { path: "/", view: "Start" }, { path: "/orders", view: "Orders", search: ["status"] }, { path: "/orders/:id", view: "Order", params: { id: "integer" } },
-    { path: "/report", view: "Report" }, { path: "/task", view: "Task" }, { path: "/slow", view: "Slow" }, { path: "/find", view: "Find" }, { path: "/parts", view: "Parts" },
+    { path: "/report", view: "Report" }, { path: "/stock", view: "Stock" }, { path: "/task", view: "Task" }, { path: "/slow", view: "Slow" }, { path: "/find", view: "Find" }, { path: "/parts", view: "Parts" },
     { path: "/broken", view: "Broken" }, { path: "/bare", view: "Bare" }, { path: "/own", view: "Own" },
   ],
   // No route has the address of the last one.
@@ -320,6 +327,30 @@ describe("the focus after another page is opened", () => {
     await waitFor(async () => expect(await heading("Loading...")).toHaveFocus());
     await arrive("task", "Task 7");
     expect(await heading("Task 7")).toHaveFocus();
+  });
+
+  it("goes to the heading when the page read its data again and what was pressed went away with it", async () => {
+    open("/stock");
+    await heading("Stock");
+    await arrive("stock", "120");
+    // Not after the first load: nobody has done anything here.
+    expect(document.body).toHaveFocus();
+    await act(async () => press("button", "Count again"));
+    expect(document.body).toHaveFocus();
+    await arrive("stock", "119");
+    expect(await heading("Stock")).toHaveFocus();
+  });
+
+  it("stays where a person went while the page read its data again", async () => {
+    names.stock = "120";
+    open("/stock");
+    await heading("Stock");
+    await act(async () => press("button", "Count again"));
+    const next = screen.getByRole("link", { name: "Find" });
+    next.focus();
+    await arrive("stock", "119");
+    await screen.findByRole("button", { name: "Count again" });
+    expect(next).toHaveFocus();
   });
 
   it("stays in a menu that a person opened while the page was still to come", async () => {

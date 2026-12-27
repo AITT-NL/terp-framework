@@ -123,11 +123,15 @@ describe("ResourceList", () => {
     const create = vi.fn().mockReturnValueOnce(pending.promise).mockResolvedValue(undefined);
     const { input, button, form } = await createForm(create);
     fireEvent.change(input, { target: { value: "Beta" } });
+    button.focus();
     fireEvent.submit(form);
+    // A browser takes the focus from a button that is switched off; jsdom does not.
+    button.blur();
 
     await act(async () => { pending.reject(new Error("Refused")); });
     expect(input).toHaveValue("Beta");
     expect(button).toBeEnabled();
+    expect(button).toHaveFocus();
     fireEvent.click(button);
     await waitFor(() => expect(create).toHaveBeenNthCalledWith(2, "Beta"));
     await waitFor(() => expect(input).toHaveValue(""));

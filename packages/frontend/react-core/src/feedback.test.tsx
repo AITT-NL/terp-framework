@@ -9,6 +9,7 @@ import { describeError, ErrorState } from "./ErrorState";
 import { UiTextProvider } from "./uiText";
 import { Button } from "./ui/Button";
 import { Input } from "./ui/Input";
+import { RadioGroup } from "./ui/Radio";
 
 afterEach(cleanup);
 
@@ -240,6 +241,12 @@ describe("ConfirmDialog", () => {
   it("gives it to the field with the error when there is one", () => {
     refuse({ description: <Input aria-label="Reason" aria-invalid="true" /> });
     expect(screen.getByLabelText("Reason")).toHaveFocus();
+  });
+
+  it("gives it to the choice that was made when a group of choices has the error", () => {
+    const options = ["late", "broken"].map((value) => ({ value, label: value }));
+    refuse({ description: <RadioGroup label="Reason" options={options} defaultValue="broken" error="Choose another" /> });
+    expect(screen.getByLabelText("broken")).toHaveFocus();
   });
 
   it("gives it to Cancel when the pressed button stays switched off", () => {
