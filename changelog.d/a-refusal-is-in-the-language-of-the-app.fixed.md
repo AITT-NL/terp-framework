@@ -11,5 +11,6 @@ them still has its sentence shown, and so has a check of your own that raises `W
 
 **The same goes for a request that the app did not answer.** While a server restarted, or without a
 connection, a page said "Request failed (HTTP 502)" or "Failed to fetch". It now says that the application
-cannot reach its server. The sign-in says so too, where it asked to check the credentials. This works for
-each request of `useTerpClient`, on every screen that uses `ErrorState`, `ResourceList` or `useErrorMessage`.
+cannot reach its server, also when the connection breaks halfway a download. The sign-in says so too, where
+it asked to check the credentials. This works for each request of `useTerpClient`, on every screen that uses
+`ErrorState`, `ResourceList` or `useErrorMessage`.

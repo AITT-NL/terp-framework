@@ -57,6 +57,12 @@ export function createAuthClient(
   const session = () => options.getSession?.() ?? 0;
   const retryRequests = new Map<string, { request: Request; session: number }>();
   let refreshInFlight: { session: number; token: Promise<string | null> } | null = null;
+  // The first one here gets the answer last: the one that the caller is going to read.
+  client.use({
+    onResponse({ request, response }) {
+      markWhileRead(request, response);
+    },
+  });
   client.use({
     onRequest({ request, id, schemaPath }) {
       const token = getToken();
@@ -106,7 +112,7 @@ export function createAuthClient(
       if (refreshed) {
         retry.request.headers.set("Authorization", `Bearer ${refreshed}`);
         const replayed = await fetch(retry.request).catch((error: unknown) => {
-          throw markUnanswered(error);
+          throw markLost(request, error);
         });
         if (replayed.status === 401 && retry.session === session()) {
           // The subject was revoked between refresh and replay: the session is dead even
@@ -119,14 +125,31 @@ export function createAuthClient(
       options.onUnauthorized?.();
       return response;
     },
-    onError({ id, error }) {
+    onError({ request, id, error }) {
       // A network failure produces no onResponse; drop the retained clone here so the
       // retry map cannot grow unboundedly under flaky connectivity.
       retryRequests.delete(id);
-      markUnanswered(error);
+      markLost(request, error);
     },
   });
   return client;
+}
+
+/** Mark what kept the answer away, unless the page called its own request off: that says nothing of the server. */
+function markLost(request: Request, error: unknown): unknown {
+  const calledOff = request.signal.aborted && (error as Error | null)?.name !== "TimeoutError";
+  return calledOff ? error : markUnanswered(error);
+}
+
+/** An answer can also break off while it is read, long after `fetch` was done: a download, say. */
+function markWhileRead(request: Request, response: Response): void {
+  for (const read of ["text", "json", "blob", "arrayBuffer"] as const) {
+    const whole = response[read].bind(response) as () => Promise<never>;
+    response[read] = () =>
+      whole().catch((error: unknown) => {
+        throw markLost(request, error);
+      });
+  }
 }
 
 async function tellIfTheTenantIsRefused(

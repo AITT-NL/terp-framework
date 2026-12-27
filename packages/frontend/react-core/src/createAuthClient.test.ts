@@ -275,6 +275,42 @@ describe("createAuthClient", () => {
     expect(isUnanswered(lost)).toBe(true);
   });
 
+  it.each([
+    ["a list", "json", {}],
+    ["a list with a known length", "json", { "content-length": "99" }],
+    ["a download", "blob", {}],
+  ] as const)("knows it as well when %s breaks off halfway", async (_case, parseAs, headers) => {
+    const error = new TypeError("network error");
+    const half = new ReadableStream({
+      start: (answer) => answer.enqueue(new TextEncoder().encode("[{")),
+      pull: (answer) => answer.error(error),
+    });
+    vi.stubGlobal("fetch", vi.fn<typeof fetch>(async () => new Response(half, { headers })));
+    const client = createAuthClient("https://api.test", () => "token");
+    await expect(client.GET("/api/v1/me/", { parseAs })).rejects.toBe(error);
+    expect(isUnanswered(error)).toBe(true);
+  });
+
+  it.each(["before the answer", "halfway the answer"])(
+    "says nothing of a request that the page called off with a reason of its own, %s",
+    async (when) => {
+      const page = new AbortController();
+      const left = new Error("left the page");
+      vi.stubGlobal(
+        "fetch",
+        vi.fn<typeof fetch>(async (input) => {
+          const { signal } = input as Request;
+          page.abort(left);
+          if (when === "before the answer") throw signal.reason;
+          return new Response(new ReadableStream({ pull: (answer) => answer.error(signal.reason) }));
+        }),
+      );
+      const client = createAuthClient("https://api.test", () => "token");
+      await expect(client.GET("/api/v1/me/", { signal: page.signal })).rejects.toBe(left);
+      expect(isUnanswered(left)).toBe(false);
+    },
+  );
+
   it("does not refresh auth endpoints themselves", async () => {
     vi.stubGlobal(
       "fetch",

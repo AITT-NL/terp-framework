@@ -13,6 +13,12 @@
 - `passwordTooCommon`: "Choose a password that is harder to guess, without common words."
 
 The API document has one optional field more, `limit` in `TerpErrorReason`, so `openapi.json` and the
-generated client change when you make them again. A test that looks for the server's sentence on the screen,
-or for "Request failed (HTTP 502)", finds these words instead. `useErrorMessage` now also gives words for a
-request of `useTerpClient` that got no answer, where it gave `null`.
+generated client change when you make them again. A test finds these words instead when it looks for the
+server's sentence on the screen, for "Request failed (HTTP 502)" or "Failed to fetch", or for "Check your
+credentials" after a sign-in that failed because of the server.
+
+`useErrorMessage` gave `null` for a failed request without the `detail` or `code` of the platform. It now
+gives words there. That is right for a proxy or a lost connection, but it is also so for a route of your own
+that answers 409 with nothing in it, or with a body of its own. Does a screen of yours have words of its own
+for that, as in `messageForCode(error) ?? "This order is already paid"`? They are no longer reached. Look at
+`error.status` first, or let the route raise an `AppError` with a `code`.

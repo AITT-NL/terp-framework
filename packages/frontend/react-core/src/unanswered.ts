@@ -1,7 +1,8 @@
 /**
- * The failures in which the app's own server said nothing: no connection, or a page of something in
- * between, such as a proxy while the server restarts. Their message is the browser's or our own
- * English, so `useErrorMessage` words them. The error itself stays what it is for whoever catches it.
+ * The failures in which the app's own server said nothing, or did not finish: no connection, or a page
+ * of something in between, such as a proxy while the server restarts. Their message is the browser's or
+ * our own English, so `useErrorMessage` words them. The error itself stays what it is for whoever
+ * catches it.
  */
 const unanswered = new WeakSet<object>();
 
