@@ -5,10 +5,10 @@ import type { FormEvent } from "react";
 import { useErrorMessage } from "../errorMessages";
 import { Field } from "../Field";
 import { routeFieldErrors } from "../fieldErrors";
+import { FormPage } from "../FormPage";
 import { Icon } from "../icons";
 import { Stack } from "../layout";
 import { NoTenantsHere } from "../NoTenantsHere";
-import { Page } from "../Page";
 import { PageActions } from "../PageActions";
 import { useAuth, useTenant, useTerpClient } from "../TerpProvider";
 import { useToast } from "../toast";
@@ -72,13 +72,15 @@ export function TenantCreate() {
 
   if (!enabled) return <NoTenantsHere />;
   return (
-    <Page
+    <FormPage
       title={strings.createTenant}
-      breadcrumbs={[
+      parents={[
         { ...adminCrumb(strings), to: "/admin" },
         { label: strings.adminTenants, to: "/admin/tenants" },
       ]}
       renderLink={renderAdminCrumb}
+      unsaved={name !== "" || administrator !== ""}
+      saving={creating}
       actions={
         <PageActions
           secondary={
@@ -94,31 +96,29 @@ export function TenantCreate() {
         />
       }
     >
-      <div data-terp="admin-form">
-        <Stack id={FORM_ID} as="form" gap={4} onSubmit={onSubmit}>
-          <Field label={strings.groupName} error={fieldErrors.name}>
+      <Stack id={FORM_ID} as="form" gap={4} onSubmit={onSubmit}>
+        <Field label={strings.groupName} error={fieldErrors.name}>
+          <Input
+            value={name}
+            maxLength={200}
+            onChange={(event) => setName(event.target.value)}
+            required
+          />
+        </Field>
+        {appoints && (
+          <Field
+            label={strings.tenantAdministrator}
+            hint={strings.tenantAdministratorHint}
+            error={fieldErrors.administrator}
+          >
             <Input
-              value={name}
-              maxLength={200}
-              onChange={(event) => setName(event.target.value)}
-              required
+              type="email"
+              value={administrator}
+              onChange={(event) => setAdministrator(event.target.value)}
             />
           </Field>
-          {appoints && (
-            <Field
-              label={strings.tenantAdministrator}
-              hint={strings.tenantAdministratorHint}
-              error={fieldErrors.administrator}
-            >
-              <Input
-                type="email"
-                value={administrator}
-                onChange={(event) => setAdministrator(event.target.value)}
-              />
-            </Field>
-          )}
-        </Stack>
-      </div>
-    </Page>
+        )}
+      </Stack>
+    </FormPage>
   );
 }

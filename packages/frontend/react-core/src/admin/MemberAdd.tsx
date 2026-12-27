@@ -6,10 +6,10 @@ import { rankIn } from "../capabilities";
 import { useErrorMessage } from "../errorMessages";
 import { Field } from "../Field";
 import { routeFieldErrors } from "../fieldErrors";
+import { FormPage } from "../FormPage";
 import { Icon } from "../icons";
 import { Stack } from "../layout";
 import { NoTenantsHere } from "../NoTenantsHere";
-import { Page } from "../Page";
 import { PageActions } from "../PageActions";
 import { useAuth, useTenant, useTerpClient } from "../TerpProvider";
 import { useToast } from "../toast";
@@ -83,13 +83,15 @@ function Form({ tenant }: { tenant: string }) {
   }
 
   return (
-    <Page
+    <FormPage
       title={strings.addTenantMember}
-      breadcrumbs={[
+      parents={[
         { ...adminCrumb(strings), to: "/admin" },
         { label: peopleOf(strings, tenant), to: "/admin/members" },
       ]}
       renderLink={renderAdminCrumb}
+      unsaved={email !== ""}
+      saving={adding}
       actions={
         <PageActions
           secondary={
@@ -110,25 +112,23 @@ function Form({ tenant }: { tenant: string }) {
         />
       }
     >
-      <div data-terp="admin-form">
-        <Stack id={FORM_ID} as="form" gap={4} onSubmit={onSubmit}>
-          <Field label={strings.email} error={fieldErrors.email}>
-            <Input
-              type="email"
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-              required
-            />
-          </Field>
-          <Field label={strings.role} error={fieldErrors.role}>
-            <Select
-              options={rungs.map((option) => ({ value: String(option.rank), label: option.label }))}
-              value={role}
-              onValueChange={setRole}
-            />
-          </Field>
-        </Stack>
-      </div>
-    </Page>
+      <Stack id={FORM_ID} as="form" gap={4} onSubmit={onSubmit}>
+        <Field label={strings.email} error={fieldErrors.email}>
+          <Input
+            type="email"
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+            required
+          />
+        </Field>
+        <Field label={strings.role} error={fieldErrors.role}>
+          <Select
+            options={rungs.map((option) => ({ value: String(option.rank), label: option.label }))}
+            value={role}
+            onValueChange={setRole}
+          />
+        </Field>
+      </Stack>
+    </FormPage>
   );
 }

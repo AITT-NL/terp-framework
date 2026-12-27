@@ -810,15 +810,6 @@ describe("the packaged admin area", () => {
     fireEvent.click(screen.getByRole("button", { name: "Provision user" }));
     await screen.findByRole("heading", { level: 1, name: "Provision user" });
 
-    // The form's measure is a sheet rule now (ADR 0094), and this is the only gate on it:
-    // no admin screen has a specimen, so nothing pictures these three surfaces. What a test
-    // can hold is that the marked element is there and styles nothing itself; that the rule
-    // exists is held by styles.test.ts, and its values are a verbatim copy of the object
-    // this replaced.
-    const form = document.querySelector('[data-terp="admin-form"]');
-    expect(form).not.toBeNull();
-    expect(form?.getAttribute("style")).toBeNull();
-
     fireEvent.change(screen.getByLabelText("Email"), {
       target: { value: "new.account@example.com" },
     });
@@ -830,6 +821,23 @@ describe("the packaged admin area", () => {
       const request = input as Request;
       return request.method === "POST" && request.url.endsWith("/api/v1/users/");
     })).toBe(true);
+  });
+
+  it.each([
+    ["/admin/users/new", "Provision user", "Email", "Users"],
+    ["/admin/groups/new", "Create group", "Description", "Groups"],
+  ])("asks before what was typed on %s is lost, and leaves at once when nothing was", async (path, title, label, list) => {
+    renderAdminApp(path);
+    await screen.findByRole("heading", { level: 1, name: title });
+    fireEvent.change(screen.getByLabelText(label), { target: { value: "typed" } });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await screen.findByRole("dialog", { name: "Leave without saving?" });
+    fireEvent.click(screen.getByRole("button", { name: "Stay on this page" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.getByLabelText(label)).toHaveValue("typed");
+    fireEvent.change(screen.getByLabelText(label), { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await screen.findByRole("heading", { level: 1, name: list });
   });
 
   it("offers the ladder the app declares, not the three ranks the framework ships", async () => {
