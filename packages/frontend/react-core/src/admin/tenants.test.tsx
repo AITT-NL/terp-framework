@@ -583,6 +583,8 @@ describe("a question that is refused", () => {
     await waitFor(() => expect(screen.getAllByText("This item could not be found.")).toHaveLength(2));
     await heading("South");
     expect(screen.queryByRole("button", { name: /actions/i })).not.toBeInTheDocument();
+    // The button that opened the question is gone with it, so the keyboard goes on from the heading.
+    await waitFor(() => expect(screen.getByRole("heading", { level: 1 })).toHaveFocus());
   });
 
   it.each([
