@@ -24,7 +24,7 @@
 
 # --- Stage 1: build the static bundle ------------------------------------------------
 # node:26-slim
-FROM node@sha256:733cc443cf6497f7bbaa3e522c0367f36a806b53713eae68cbc28bfbc5e8849b AS build
+FROM node@sha256:92161bd46fb90ae229ff170d73c37f231bb152f52d2264b72b8ac5d00c760f21 AS build
 
 WORKDIR /app/frontend
 
@@ -47,7 +47,7 @@ RUN --network=none npm run build --ignore-scripts
 
 # --- Stage 2: non-root nginx runtime -------------------------------------------------
 # nginxinc/nginx-unprivileged:alpine
-FROM nginxinc/nginx-unprivileged@sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e
+FROM nginxinc/nginx-unprivileged@sha256:09b0d3eda2aa592d2487f284519419015cab010d7df16cd0fe224b585fc60eb6
 
 # Two workers, whatever the server has: the base image starts one for every processor of the
 # server, so on one with sixteen a web tier that nobody uses held sixteen processes. Two and
