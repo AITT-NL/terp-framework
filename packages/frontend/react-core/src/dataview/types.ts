@@ -50,6 +50,12 @@ export interface DataViewRepository<T> {
     search: boolean;
     /** Supports the "search everything" broadened toggle. */
     searchScope: boolean;
+    /**
+     * What the data can be put in order by: the ids of those columns, or `false` for none. Any
+     * other header is plain text, and a sort on it is neither shown nor sent. Left out, every
+     * header offers a sort unless its column has `enableSorting: false`.
+     */
+    sort?: false | readonly string[];
   };
   /**
    * Optional facet support: the distinct values of one column across the full data set
@@ -169,7 +175,10 @@ export interface DataViewColumn<T> {
    * Table and card layouts share that default, so a column reads the same on both.
    */
   cell?: (row: T) => ReactNode;
-  /** Whether the header offers the 3-state sort toggle (default true). */
+  /**
+   * Whether the header offers the 3-state sort toggle (default true). A header offers none on a
+   * column the repository's `capabilities.sort` leaves out, whatever this says.
+   */
   enableSorting?: boolean;
   /**
    * A status dot before the cell's text, in the tone the row's state calls for (ADR 0169 §5):

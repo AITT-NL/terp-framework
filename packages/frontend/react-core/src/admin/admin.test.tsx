@@ -1319,6 +1319,30 @@ describe("the packaged admin area", () => {
     expect(members.compareDocumentPosition(form) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
+  it.each([
+    ["/admin/users", 1],
+    ["/admin/groups", 1],
+    ["/admin/groups/g1", 2],
+    ["/admin/audit", 1],
+  ])("offers no sort at %s, where the server has one order", async (path, lists) => {
+    const { fetchMock } = renderAdminApp(path);
+    const served = fetchMock.getMockImplementation()!;
+    // An empty list draws no headers, so the group holds a permission here.
+    fetchMock.mockImplementation(async (input, init) =>
+      (input as Request).url.includes("/api/v1/access/grants")
+        ? jsonResponse({
+            items: [{ id: "a1", subject_id: "g1", permission: "reports.read", created_at: "2026-07-01T10:00:00Z" }],
+            total: 1,
+            skip: 0,
+            limit: 200,
+          })
+        : served(input, init),
+    );
+    await waitFor(() => expect(screen.queryAllByRole("table")).toHaveLength(lists));
+    const headers = screen.getAllByRole("columnheader");
+    expect(headers.flatMap((header) => within(header).queryAllByRole("button"))).toEqual([]);
+  });
+
   it("speaks the app's language on the audit screen, its table and expanded row included", async () => {
     // The framework's own screen, under the framework's own Dutch catalog. Its title was Dutch
     // and everything its DataView drew was not — the result count, the row controls — because

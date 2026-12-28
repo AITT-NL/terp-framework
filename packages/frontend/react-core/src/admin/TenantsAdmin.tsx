@@ -24,7 +24,7 @@ function buildColumns(
   strings: TerpStrings,
   formatDate: (value: string) => string,
 ): DataViewColumn<TenantRead>[] {
-  const columns: DataViewColumn<TenantRead>[] = [
+  return [
     { id: "name", header: strings.groupName, accessor: (t) => t.name, meta: { mobileSlot: "title" } },
     {
       id: "is_active",
@@ -47,8 +47,6 @@ function buildColumns(
       meta: { mobileSlot: "date", width: "sm" },
     },
   ];
-  // The server has one order for them.
-  return columns.map((column) => ({ ...column, enableSorting: false }));
 }
 
 /** The packaged overview of the tenants of the app (`/admin/tenants`, ADR 0284). */
@@ -65,6 +63,7 @@ export function TenantsAdmin() {
     () =>
       new HttpDataViewRepository<TenantRead>({
         getRowId: (t) => t.id,
+        sort: false,
         request: async ({ skip, limit, search }, signal) => {
           const page = unwrap(
             await client.GET("/api/v1/tenancy/", {

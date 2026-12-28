@@ -95,6 +95,7 @@ export function FilesView() {
         getRowId: (f) => f.id,
         // The files endpoint pages but does not search/sort; the repo advertises that.
         search: false,
+        sort: false,
         request: async ({ skip, limit }, signal) => {
           const page = unwrap(
             await client.GET("/api/v1/files/", {

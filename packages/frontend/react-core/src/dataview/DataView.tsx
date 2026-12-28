@@ -28,6 +28,7 @@ import type {
   DataViewStrings,
   ViewStateRepository,
 } from "./types";
+import { resolveRowFlag } from "./types";
 
 /** Embedded views render all rows; the parent owns paging. */
 const EMBEDDED_PAGE_SIZE = 10_000;
@@ -181,6 +182,7 @@ function DataViewInner<T>(props: DataViewProps<T>) {
     columns: props.columns,
     viewStateRepository: props.viewStateRepository,
     serverSide,
+    sort: props.repository.capabilities.sort,
     initialPageSize,
     controlledQuery: props.serverQuery,
   });
@@ -390,8 +392,21 @@ function DataViewInner<T>(props: DataViewProps<T>) {
         />
       );
     }
+    // A wide table scrolls sideways, and the keyboard scrolls it from a control inside it. With
+    // nothing to press the box takes the focus itself: not every browser sees to that (SC 2.1.1).
+    const hasControl =
+      props.enableSelection === true ||
+      props.onRowClick !== undefined ||
+      state.visibleColumns.some((column) => column.enableSorting !== false) ||
+      rows.some(
+        (row) =>
+          (props.renderExpanded !== undefined && (props.isRowExpandable?.(row) ?? true)) ||
+          props.rowActions?.(row).some(
+            (action) => !resolveRowFlag(action.hidden, row) && !resolveRowFlag(action.disabled, row),
+          ),
+      );
     return (
-      <div data-terp="dataview-scroll">
+      <div data-terp="dataview-scroll" tabIndex={hasControl ? undefined : 0}>
         <DataViewTable
           rows={rows}
           columns={state.visibleColumns}
