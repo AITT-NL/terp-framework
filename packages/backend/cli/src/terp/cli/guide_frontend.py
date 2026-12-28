@@ -79,6 +79,15 @@ Frontend module screens (@terpjs/react-core)
       client.GET("/api/v1/invoices/{item_id}", { params: { path: { item_id: id } } })
   Never write `as any` on a client call: if the type check refuses the call, its address or
   its parameter is wrong.
+- A form on a page of its own is a FormPage, and it asks before typed work is lost when you tell
+  it that there is some. Do this for each form:
+      const { draft, setDraft, unsaved, submitting, submit } = useCreateDraft({ name: "" });
+      <FormPage title="New invoice" parents={[...]} unsaved={unsaved} saving={submitting}>
+  With useVersionedEditor: unsaved={editor.dirty} saving={editor.saving}. With state of your
+  own: two booleans. Then a menu entry, Cancel and Back open a question, and closing the tab
+  gets the browser's own. After a good save go to the next page while saving is still true, or
+  right after it ends: await submit(save); await navigate(...). With unsaved alone the question
+  also comes after a good save. A change of only the search part of the address never asks.
 - The one governed opt-out is a justified `// terp-allow-<rule>: <reason>` marker whose
   counts must exactly match the app's checked-in escape-hatch-budget.json (a ratchet).
 - Unit tests sit beside the code as src/**/*.test.tsx and run with

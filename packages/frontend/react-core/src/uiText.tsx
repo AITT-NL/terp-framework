@@ -244,6 +244,14 @@ export interface TerpStrings {
   confirm: string;
   /** Default cancel-button label of {@link ConfirmDialog}. */
   cancel: string;
+  /** Asked when somebody leaves a {@link FormPage} on which something is not saved. */
+  unsavedTitle: string;
+  /** Under that question: what is lost. */
+  unsavedDescription: string;
+  /** The button that leaves the page all the same. */
+  unsavedLeave: string;
+  /** The button that stays, and keeps what was entered. */
+  unsavedStay: string;
   /** Default success-toast title. */
   successTitle: string;
   /** Default warning-toast title. */
@@ -704,6 +712,10 @@ export const DEFAULT_STRINGS: TerpStrings = {
     + "Reload once it is running.",
   confirm: "Confirm",
   cancel: "Cancel",
+  unsavedTitle: "Leave without saving?",
+  unsavedDescription: "What you entered on this page will be lost.",
+  unsavedLeave: "Leave",
+  unsavedStay: "Stay on this page",
   successTitle: "Success",
   warningTitle: "Heads up",
   dismiss: "Dismiss",

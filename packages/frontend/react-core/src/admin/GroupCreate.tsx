@@ -3,9 +3,9 @@ import { useState } from "react";
 import type { FormEvent } from "react";
 
 import { Field } from "../Field";
+import { FormPage } from "../FormPage";
 import { Icon } from "../icons";
 import { Stack } from "../layout";
-import { Page } from "../Page";
 import { PageActions } from "../PageActions";
 import { useTerpClient } from "../TerpProvider";
 import { useToast } from "../toast";
@@ -64,13 +64,15 @@ export function GroupCreate() {
   }
 
   return (
-    <Page
+    <FormPage
       title={strings.createGroup}
-      breadcrumbs={[
+      parents={[
         { ...adminCrumb(strings), to: "/admin" },
         { label: strings.adminGroups, to: "/admin/groups" },
       ]}
       renderLink={renderAdminCrumb}
+      unsaved={name !== "" || description !== ""}
+      saving={creating}
       actions={
         <PageActions
           secondary={
@@ -91,16 +93,14 @@ export function GroupCreate() {
         />
       }
     >
-      <div data-terp="admin-form">
-        <Stack id={FORM_ID} as="form" gap={4} onSubmit={onSubmit}>
-          <Field label={strings.groupName} error={fieldErrors.name}>
-            <Input value={name} onChange={(event) => setName(event.target.value)} required />
-          </Field>
-          <Field label={strings.description} error={fieldErrors.description}>
-            <Input value={description} onChange={(event) => setDescription(event.target.value)} />
-          </Field>
-        </Stack>
-      </div>
-    </Page>
+      <Stack id={FORM_ID} as="form" gap={4} onSubmit={onSubmit}>
+        <Field label={strings.groupName} error={fieldErrors.name}>
+          <Input value={name} onChange={(event) => setName(event.target.value)} required />
+        </Field>
+        <Field label={strings.description} error={fieldErrors.description}>
+          <Input value={description} onChange={(event) => setDescription(event.target.value)} />
+        </Field>
+      </Stack>
+    </FormPage>
   );
 }
