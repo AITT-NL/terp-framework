@@ -13,11 +13,11 @@ export interface ConfirmDialogProps {
   open: boolean;
   /** Called with `false` when the user dismisses (cancel, backdrop click, Escape). */
   onOpenChange: (open: boolean) => void;
-  /** Called when the user confirms. The caller closes the dialog when the action settles. */
+  /** Called when the user confirms. The caller closes the dialog once the action succeeds. */
   onConfirm: () => void;
   /** Short question — what is about to happen. */
   title: UiText;
-  /** Optional consequence explanation. */
+  /** Optional consequence explanation, and the place to say why the action was refused. */
   description?: UiTextNode;
   /** Confirm-button label; defaults to the `confirm` string. */
   confirmLabel?: UiText;
@@ -45,6 +45,9 @@ export interface ConfirmDialogProps {
  * dialog inert until the confirmed action settles. The element stays mounted while
  * closed (hidden by the UA `dialog:not([open])` rule) so closing goes through
  * `close()` — the step that restores focus to the opener.
+ *
+ * Say why an action was refused inside the open dialog, as an `Alert` in `description` or as
+ * the `error` of its `Field`: a toast is behind the dialog, out of reach of a screen reader.
  */
 export function ConfirmDialog({
   open,

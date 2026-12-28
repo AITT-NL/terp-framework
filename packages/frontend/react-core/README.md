@@ -302,7 +302,7 @@ marker, counted by the escape-hatch budget.
 | `ErrorState`, `describeError` | Human-readable failure block for a caught error. |
 | `ErrorMessagesProvider`, `useErrorMessage` | Map stable backend error codes to copy; falls back to the envelope `detail`. The platform's own codes are worded by the active locale (`errorCode*` in `TerpStrings`), and an app's map wins over them. |
 | `ToastProvider`, `useToast` | Transient success/error feedback (no toast library). |
-| `ConfirmDialog` | Accessible confirmation modal (native `<dialog>`); use before any destructive action. A modal is for a confirmation or an explicit post-action moment — an edit form or a detail view belongs in a routed page, or in an expanded row beside the thing it edits (ADR 0096 §4). |
+| `ConfirmDialog` | Accessible confirmation modal (native `<dialog>`); use before any destructive action. When the action is refused, keep the dialog open and say why in it: an `Alert` in `description`, or the `error` of its `Field`. A toast is behind the dialog, where a screen reader cannot reach it, and it goes away by itself. A modal is for a confirmation or an explicit post-action moment — an edit form or a detail view belongs in a routed page, or in an expanded row beside the thing it edits (ADR 0096 §4). |
 
 ## Forms & primitives
 
