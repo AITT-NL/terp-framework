@@ -758,9 +758,9 @@ describe("buildAppRouter", () => {
     ).toThrow(/missing view/);
   });
 
-  it("refuses a routed view that skips the page archetypes (fail closed)", async () => {
+  it("refuses a routed view that skips the page archetypes in development", async () => {
     // The runtime half of the page-archetype control: a view rendering bare markup (no page
-    // archetype in its tree) is refused after mount, not shown.
+    // archetype in its tree) is refused after mount in development, where the tests run.
     const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const fetchMock = vi.fn<typeof fetch>(async (input) => {
       const url = (input as Request).url;

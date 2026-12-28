@@ -301,7 +301,8 @@ in [packages/frontend/react-core/README.md](packages/frontend/react-core/README.
   header then takes the sidebar's surface, so an app's `--color-sidebar-*` still governs it.
 - **Every routed view renders a page archetype** (`Page` / `OverviewPage` / `DetailPage` /
   `HubPage` / `DashboardPage` / `FormPage` / `SettingsPage` / `SplitPage` / `WorkspacePage`)
-  — `buildAppRouter` refuses an unframed view at runtime, fail closed. A screen whose work is a
+  — `buildAppRouter` refuses an unframed view in development and `terp verify --profile full` is
+  red on it; a production build shows it as it is. A screen whose work is a
   surface (a diagram, a plan) is a `WorkspacePage`: its one `CanvasHost` fills the height the
   shell leaves, so a canvas never needs a style to be sized (ADR 0179).
 - **Slot-typed layout contracts (opt-in, ADR 0079)** — an app that declares one once in

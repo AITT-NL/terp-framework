@@ -85,8 +85,8 @@ ink `--color-fg-default` / `-muted` / `-subtle`, surfaces `--color-bg-canvas` / 
 own text, ADR 0217; `src/main.tsx` alone imports the token pipeline's three stylesheets, and
 `./house-style.css` and `./theme.css` hold tokens and same-origin `@font-face` only, ADR 0225), independent modules (no module imports a sibling, and no code
 outside the modules imports into one), in-app links via the router (no raw
-`<a href="/...">`), every routed view framed by a page archetype (refused at runtime
-otherwise), optional slot-typed layout contracts (ADR 0079: a checked-in
+`<a href="/...">`), every routed view framed by a page archetype (refused in
+development and by `terp verify --profile full` otherwise), optional slot-typed layout contracts (ADR 0079: a checked-in
 `layout-contract.json`, which the bootstrap imports and passes as `layout` (declaring it a
 second way is refused), constrains each archetype's body
 slot to the contract's components, enforced by the `terp/layout-contract` lint half and
