@@ -5,10 +5,11 @@ from __future__ import annotations
 import uuid
 from typing import Final
 
+import fastapi
 from fastapi import FastAPI, Request
 from fastapi.exception_handlers import http_exception_handler
 from fastapi.responses import JSONResponse, Response
-from fastapi.routing import iter_route_contexts
+from fastapi.routing import APIRoute, iter_route_contexts
 from sqlalchemy.orm.exc import StaleDataError as ORMStaleDataError
 from starlette.exceptions import HTTPException
 from starlette.routing import Match
@@ -19,6 +20,11 @@ from terp.core.logging import get_request_id
 
 #: The key of a request's scope that names the unexpected error whose record is written.
 _RECORDED: Final = "terp.error_recorded"
+
+# From FastAPI 0.170 a GET handler also handles HEAD when no explicit HEAD wins.
+# The fallback happens during dispatch. RouteContext.methods still lists only GET
+# and matches() still returns PARTIAL for HEAD on that route.
+_GET_ANSWERS_HEAD: Final = tuple(map(int, fastapi.__version__.split(".")[:2])) >= (0, 170)
 
 
 def _resolve_request_id(request: Request) -> str:
@@ -43,7 +49,13 @@ def _methods_of_the_path(request: Request) -> list[str]:
         if match is Match.FULL:
             return []
         if match is Match.PARTIAL:
-            methods.update(route.methods or ())
+            declared = route.methods or ()
+            methods.update(declared)
+            if _GET_ANSWERS_HEAD and "GET" in declared and isinstance(route.original_route, APIRoute):
+                if request.method == "HEAD":
+                    # The handler itself refused the fallback. Preserve its answer.
+                    return []
+                methods.add("HEAD")
             chosen = chosen or found.get("endpoint") is request.scope.get("endpoint")
     return sorted(methods) if chosen else []
 
