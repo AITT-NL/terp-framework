@@ -7,7 +7,7 @@ happy path:
   lapses, with a bumped epoch.
 * **The fence** — a holder whose lease lapsed and was re-granted can no longer renew,
   release or forfeit. This is the property expiry alone does not give, and it is what stops
-  a paused worker from writing over its successor.
+  a paused worker from taking the lease back. Its save is ``test_lease_guide``'s subject.
 * **Recovery** — an expired lease's registered reaper runs and the lease is forfeited in
   **one** transaction, so a cycle can neither re-run a completed recovery forever nor lose
   the record that work needs picking up.
