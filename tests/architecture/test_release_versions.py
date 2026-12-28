@@ -210,9 +210,9 @@ def test_changelog_records_the_release_version() -> None:
 def test_each_version_appears_under_exactly_one_heading() -> None:
     """No version may open twice, and no subsection may open twice inside one.
 
-    Presence was the only thing asserted here, and presence is not structure: several
-    branches in flight all open the *same* unreleased heading, so merging main into one of
-    them routinely leaves a whole duplicate ``## <version>`` section — its entries intact
+    Presence was the only thing asserted here, and presence is not structure: while branches
+    wrote in the changelog themselves (until ADR 0286), merging main into one of them
+    routinely left a whole duplicate ``## <version>`` section — its entries intact
     and its heading repeated — or the same ``### Fixed`` opened twice inside one section. A
     reader then finds half the release notes under a second copy of the heading they already
     read, and the release ships notes that describe the version twice and completely once.
@@ -305,6 +305,13 @@ def test_the_release_notes_use_the_declared_subsection_vocabulary() -> None:
         "may be carrying today and `### Upgrade notes` for a change that refuses a "
         "posture an existing app may already hold."
     )
+
+
+def test_a_release_note_opens_a_declared_subsection() -> None:
+    """The type in a note's file name becomes its heading, so the two lists are one (ADR 0286)."""
+    settings = tomllib.loads((_REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    kinds = settings["tool"].get("towncrier", {}).get("type", [])
+    assert {kind["name"] for kind in kinds} == _CHANGELOG_SUBSECTIONS
 
 
 def test_the_legacy_subsection_allowlist_only_shrinks() -> None:

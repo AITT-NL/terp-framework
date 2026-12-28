@@ -34,7 +34,7 @@ A kind is the place and all that is taken there: `answers[].headers.link is new:
 - **You did not mean it:** the change has a fault. Look at the first case.
 - **You meant it:** run the command under it. It writes that one kind into the files and nothing
   else. Run the test again for the next kind, and read the diff before you commit it: it is what a
-  client of an app will notice after the upgrade. Say it in the changelog.
+  client of an app will notice after the upgrade. Say it in a release note (`changelog.d/`).
 
 There is no option that takes every difference. With one, a change with a fault in it would be
 recorded as right by the same command as the change that was meant, and nobody would have read it.

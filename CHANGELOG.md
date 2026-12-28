@@ -10,27 +10,7 @@ publishes from the same tag
 The full rationale trail lives in [docs/decisions/](https://github.com/AITT-NL/terp-framework/tree/main/docs/decisions) — one ADR per
 decision, 0001 onwards.
 
-## Unreleased
-
-- **A new app keeps one Terp version when a patch release follows.** The template pinned
-  the backend exactly but let npm take any later patch of the `@terpjs/*` packages. An app
-  created from 0.55.0 after 0.55.1 came out started with a 0.55.1 frontend, and
-  `platform-install` was red from its first check. The template now pins both halves
-  exactly. An existing app with that red check: remove the `^` before each `@terpjs/*`
-  version in `frontend/package.json` and `conformance/package.json`, then run
-  `npm install` for both; the check now says so.
-- **`diff-mutation` no longer blames an app for lines it did not write.** One argument added
-  to a call of several lines made the check ask about every argument in it. An app that
-  adds `permission_enforcer=enforce_permission` to `create_app(...)` in `app/main.py` got ten
-  findings on the template's own lines. The check now asks only about mutants that alter a line
-  the change wrote, and names that line in the report. Nothing to do in an app; tests written
-  only to answer such a finding may stay or go.
-- Projects with independent suites on a dedicated four-CPU Linux worker can
-  opt into paired tests and, separately, paired mutation checks in `terp verify`.
-  See [ADR 0285](docs/decisions/0285-independent-test-suites-can-share-four-cpus.md)
-  for prerequisites and rollback. Existing projects keep their scheduling.
-- A Vitest test or hook timeout reported as a killed mutant now leaves
-  `frontend-diff-mutation` red with an unfinished result.
+<!-- towncrier release notes start -->
 
 ## 0.55.1 — 2026-12-26
 
