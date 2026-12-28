@@ -23,6 +23,7 @@ from terp.cli.access import (
 )
 from terp.cli.apidocs import api_docs
 from terp.cli.capabilities import render_capabilities
+from terp.cli.check_scope import clean_message, gate_root, missing_app
 from terp.cli.control_plane_view import (
     add_control_plane_parser,
     _load_control_plane as _load_control_plane,
@@ -292,7 +293,7 @@ the mapping inside the gate would be a second, worse copy of a solved problem.
 
 So it is delegated to deptry, and unlike the platform's own advisory run over its
 packages, it BLOCKS: the failure it catches is a green gate over an undeclared import
-on a path no test reaches \— the app works on the machine where a transitive
+on a path no test reaches — the app works on the machine where a transitive
 dependency happens to be installed, and dies on a clean one.
 
 Adopt it by declaring the table (a project from the template already has it):
@@ -314,15 +315,15 @@ Adopt it by declaring the table (a project from the template already has it):
 
 and installing the tool: `uv add --dev deptry`.
 
-`terp verify --profile full` then runs it. No table, no check \— it skips with a note
+`terp verify --profile full` then runs it. No table, no check — it skips with a note
 rather than failing an app that never adopted it. Table but no tool is a RED, not a
 skip: hygiene you declared and cannot check is not hygiene.
 
 What it catches, and why each one is a real outage:
-  DEP001  imported, never declared      \— works here, ImportError on a clean install
-  DEP002  declared, never imported      \— install surface (and CVE surface) for nothing
-  DEP003  imported transitively         \— works until the middle package drops it
-  DEP004  a dev dependency in app code  \— absent from the production image
+  DEP001  imported, never declared      — works here, ImportError on a clean install
+  DEP002  declared, never imported      — install surface (and CVE surface) for nothing
+  DEP003  imported transitively         — works until the middle package drops it
+  DEP004  a dev dependency in app code  — absent from the production image
 
 Run it directly while fixing: `uv run deptry .`
 
@@ -1771,25 +1772,6 @@ def guide(topic: str | None = None, *, since: str | None = None) -> str:
     return _render_rule_guide(topic)
 
 
-def gate_root(root: str | pathlib.Path = ".", *, package: str = "app") -> pathlib.Path:
-    """Resolve the directory the architecture gate scans, from a CLI ``--root``.
-
-    The gate's unit of scope is the **app package** — the test harness calls
-    ``assert_app_clean("app")``, so ``app/`` is what the rules walk. A CLI ``--root``,
-    though, is naturally the *project* root (that is where every other ``terp``
-    command runs, and the default is ``.``), which also contains code the gate does
-    not govern: a standalone ``engine/``, ``conformance/``, tooling scripts. Scanning
-    that made the two entry points to the same gate disagree about scope.
-
-    So ``--root`` accepts either: if it contains the app package, the package dir is
-    the scan root; otherwise *root* is already the package dir and is used as-is.
-    Both spellings then hold the app to exactly the scope ``uv run pytest`` does.
-    """
-    path = pathlib.Path(root)
-    candidate = path / package
-    return candidate if candidate.is_dir() else path
-
-
 def extra_scan_roots(
     companions: Sequence[str] = (), *, root: str | pathlib.Path = ".", package: str = "app"
 ) -> tuple[ScanRoot, ...]:
@@ -1814,7 +1796,7 @@ def extra_scan_roots(
     from terp.arch import RootKind, ScanRoot, declared_roots
 
     base = pathlib.Path(root)
-    if not (base / package).is_dir():
+    if not (base / package).is_dir() and not (base / "pyproject.toml").is_file():
         base = base.parent  # --root was already the app package
     roots = list(declared_roots(base))
     seen = {scanned.path.resolve() for scanned in roots}
@@ -1861,12 +1843,18 @@ def check_report(
     over the scanned roots: it answers "did this run evaluate rule X", and with an app
     root present the answer is unchanged, which is why an app-only run reports exactly
     what it always did.
+
+    At a *root* without an app nothing ran: the report is not ok, names no rule, and says
+    why in ``error`` (:func:`~terp.cli.check_scope.missing_app`).
     """
     from terp.arch import check_app, guide_topic_for, root_kinds_for, ungoverned_marker_violations
     from terp.arch.rules import GUIDE_TOPIC_BY_RULE, ScanRoot
 
-    scan_root = ScanRoot(gate_root(root, package=package), package=package)
-    roots = (scan_root, *extra_scan_roots(companions, root=root, package=package))
+    extra = extra_scan_roots(companions, root=root, package=package)
+    if problem := missing_app(root, package=package, companions=companions, extra=extra):
+        nothing = {"rules": [], "roots": [], "violation_count": 0, "violations": []}
+        return {"ok": False, "error": problem, **nothing}
+    roots = (ScanRoot(gate_root(root, package=package), package=package), *extra)
     violations = list(check_app(*roots, package=package, budget_path=budget_path))
     if budget_path is None:
         violations.extend(ungoverned_marker_violations(*roots, package=package))
@@ -1963,6 +1951,7 @@ def check_report_envelope(
         "rules": [f"backend/{rule}" for rule in report["rules"]],  # type: ignore[union-attr]
         "findings": findings,
         "unattributed": [],
+        **({"error": report["error"]} if "error" in report else {}),
     }
 
 
@@ -3249,6 +3238,8 @@ def main(argv: Sequence[str] | None = None) -> None:
         from terp.arch import assert_app_clean
 
         extra = extra_scan_roots(args.companion, root=args.root, package=args.package)
+        if problem := missing_app(args.root, package=args.package, companions=args.companion, extra=extra):
+            raise SystemExit(f"terp check: {problem}")
         assert_app_clean(
             gate_root(args.root, package=args.package),
             *extra,
@@ -3258,8 +3249,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         # "app is clean" is the line a green gate has always printed; a run that scanned
         # more than the app says what more, because a verdict that does not name its
         # scope is the thing this whole seam exists to stop.
-        scanned = ", ".join(["app", *(root.package for root in extra)])
-        emit(f"terp.arch: {scanned} are clean" if extra else "terp.arch: app is clean")
+        emit(clean_message(args.root, package=args.package, extra=[root.package for root in extra]))
         return
     if args.command == "verify":
         raise SystemExit(

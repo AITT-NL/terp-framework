@@ -36,7 +36,11 @@ export interface HttpDataViewRepositoryOptions<T> {
   request: HttpRequestAdapter<T>;
   /** Stable row identity. */
   getRowId: (row: T) => string;
-  /** Whether the backend supports free-text search (default true). */
+  /**
+   * Whether the list has a search box (default true). With `false`, leave `search` out of
+   * `request`: a link can still hold one (`?q=...`), and nobody could see or clear it. Pass it on
+   * only when the page has a search field of its own, which sets it through `serverQuery`.
+   */
   search?: boolean;
   /** Whether the backend supports the broadened search scope (default false). */
   searchScope?: boolean;

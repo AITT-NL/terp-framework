@@ -125,6 +125,11 @@ function InvoicesPage() {
 on the server. When the request does not pass `sort` on, write `sort: false`. Without it every
 header is a button that turns an arrow and moves no row.
 
+With `search: false`, leave `search` out of the request, as above. A link can still hold one
+(`?q=...`), and a request that passes it on searches a list where nobody can see or clear it.
+Pass it on only when the page has a search field of its own: bind that to `serverQuery.search`
+and `serverQuery.onSearchChange`.
+
 ## The repository interfaces
 
 ### `DataViewRepository<T>` (data access)
@@ -134,7 +139,7 @@ header is a button that turns an arrow and moves no row.
 | `query(q, signal?)` | Return one `{ rows, totalCount }` page for a `DataViewQuery` (pagination, sorting, filters, search, searchBroadened). |
 | `getRowId(row)` | Stable row identity — selection/expansion survive re-sorts and refetches. |
 | `capabilities.serverSide` | `true` → the repo does sorting/filtering/paging per query; `false` → it owns a full client-side data set. |
-| `capabilities.search` | Whether the toolbar search box renders. |
+| `capabilities.search` | Whether the toolbar search box renders. Without it a list forgets a search the view had saved. |
 | `capabilities.searchScope` | Whether the broadened "search everything" toggle is supported. |
 | `capabilities.sort?` | The ids of the columns that can be sorted, or `false` for none. Only their headers are sort buttons. Left out, every header is one unless its column has `enableSorting: false`. |
 | `getFacetedValues?(columnId)` | Optional: distinct values of a column (client-side facets). |
@@ -214,9 +219,8 @@ versioned envelope; corrupt data falls back to defaults) and
 - **Density**: `density="compact"` stamps `data-density="compact"` on the root, which
   re-scopes the live density tokens for the whole subtree — cell padding here, plus the
   control heights `Button`, `Input` and `Select` already read, so the toolbar tightens
-  with the table. `"comfortable"` is the default and stamps no attribute, because
-  comfortable is what the token sheet declares on `:root`; the consequence is that
-  `density="comfortable"` cannot make one view comfortable inside a compact subtree.
+  with the table. Left out, a view follows the shell. `density="comfortable"` keeps one view
+  comfortable inside a compact shell.
 - **Variants**: `variant="embedded"` renders a plain compact view (no view toggle, no
   page-size selector, no pagination footer, all rows) for panels/detail sections.
 - **i18n**: no hard-coded user-facing strings. The defaults are framework strings — the

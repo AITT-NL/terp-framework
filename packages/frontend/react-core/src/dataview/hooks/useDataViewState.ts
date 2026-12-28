@@ -40,6 +40,8 @@ export interface UseDataViewStateOptions<T> {
   serverSide: boolean;
   /** The repository's `capabilities.sort`: the columns it can sort, or `false` for none. */
   sort?: false | readonly string[];
+  /** The repository's `capabilities.search`: whether the list has a search box. */
+  searchBox?: boolean;
   initialPageSize: number;
   /** Present for server-side views driven by {@link useServerDataView}. */
   controlledQuery?: DataViewControlledQuery;
@@ -106,6 +108,7 @@ export function useDataViewState<T>({
   viewStateRepository,
   serverSide,
   sort,
+  searchBox = true,
   initialPageSize,
   controlledQuery,
 }: UseDataViewStateOptions<T>): UseDataViewStateResult<T> {
@@ -161,7 +164,10 @@ export function useDataViewState<T>({
     [controlledSorting, ownSorting, sort, declaredColumns],
   );
   const filters = controlledQuery?.filters ?? ownFilters;
-  const search = controlledQuery?.search ?? ownSearch;
+  // The same for a search the view had saved before its search box went. A search that comes with
+  // the controlled query stays: the app may have a field of its own for it, and the list cannot see
+  // whether it has.
+  const search = controlledQuery?.search ?? (searchBox ? ownSearch : "");
   const pagination = controlledQuery?.pagination ?? ownPagination;
 
   // Persist through a ref-held snapshot so the callbacks below stay stable and each

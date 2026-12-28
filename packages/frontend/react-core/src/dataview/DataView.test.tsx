@@ -710,6 +710,79 @@ describe("DataView search and view options", () => {
     expect(await screen.findByText("Broken printer")).toBeInTheDocument();
   });
 
+  /** Rows a repository of the app's own searches itself, and every search it was asked for. */
+  function searchedRepo(search: boolean) {
+    const asked: string[] = [];
+    const repository: DataViewRepository<Ticket> = {
+      query: (q) => {
+        asked.push(q.search);
+        const rows = TICKETS.filter((t) => t.title.toLowerCase().includes(q.search));
+        return Promise.resolve({ rows, totalCount: rows.length });
+      },
+      getRowId: (t) => t.id,
+      capabilities: { serverSide: false, search, searchScope: false },
+    };
+    return { asked, repository };
+  }
+
+  it("forgets a saved search once the list has no search box", async () => {
+    const saved = new InMemoryViewStateRepository();
+    const list = (repository: DataViewRepository<Ticket>) => (
+      <DataView
+        viewId="tickets"
+        viewStateRepository={saved}
+        repository={repository}
+        columns={COLUMNS}
+        onClearFilters={() => undefined}
+      />
+    );
+    const { unmount } = render(list(searchedRepo(true).repository));
+    await screen.findByText("Broken printer");
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "laptop" } });
+    await waitFor(() => expect(screen.queryByText("Broken printer")).not.toBeInTheDocument());
+    unmount();
+    expect(saved.load("tickets")?.search).toBe("laptop");
+
+    const { asked, repository } = searchedRepo(false);
+    render(list(repository));
+    await screen.findByText("New laptop");
+    expect(screen.queryByRole("searchbox")).not.toBeInTheDocument();
+    expect(screen.getByText("Broken printer")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Clear filters" })).not.toBeInTheDocument();
+    expect(asked).toEqual([""]);
+  });
+
+  it("leaves the search to an app that has a field of its own for it", async () => {
+    window.history.replaceState(null, "", "/?q=laptop");
+    const asked: string[] = [];
+    const repository = new HttpDataViewRepository<Ticket>({
+      getRowId: (t) => t.id,
+      search: false,
+      request: ({ search }: HttpDataViewParams) => {
+        asked.push(search);
+        return Promise.resolve({ items: TICKETS, total: TICKETS.length });
+      },
+    });
+    function List() {
+      const serverQuery = useServerDataView();
+      return (
+        <>
+          <input
+            aria-label="Find a ticket"
+            value={serverQuery.search}
+            onChange={(event) => serverQuery.onSearchChange(event.target.value)}
+          />
+          <DataView repository={repository} columns={COLUMNS} serverQuery={serverQuery} />
+        </>
+      );
+    }
+    render(<List />);
+    await screen.findByText("Broken printer");
+    expect(asked).toEqual(["laptop"]);
+    fireEvent.change(screen.getByRole("textbox", { name: "Find a ticket" }), { target: { value: "vpn" } });
+    await waitFor(() => expect(asked.at(-1)).toBe("vpn"));
+  });
+
   it("hides and reorders columns from the view-options panel", async () => {
     render(<DataView repository={inMemoryRepo()} columns={COLUMNS} />);
     await screen.findByText("Broken printer");

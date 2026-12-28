@@ -4284,10 +4284,8 @@ export const SPECIMEN_GROUPS: SpecimenGroup[] = [
         //
         // Drawer CLOSED, which is the whole composition at this width: on mobile the sidebar
         // renders only while the drawer is open, so this is the header, the main region at its
-        // tightened padding, and the footer. The open drawer — its geometry, the backdrop, the
-        // focus sentinels — needs a way into internal state that does not exist yet, exactly as
-        // the icon rail needed `defaultCollapsed`; it belongs with the shell work rather than
-        // here.
+        // tightened padding, and the footer. The open drawer, its geometry and the backdrop are
+        // in `app-shell-drawer-open` below, which opens it with `defaultDrawerOpen`.
         id: "app-shell-mobile",
         title: "AppShell — below the mobile breakpoint, drawer closed",
         viewport: { width: 420, height: 900 },
