@@ -23,7 +23,9 @@ statement rather than a read-then-write, so correctness never depends on isolati
   nobody took over should still hand the resource back cleanly; if a successor did take it,
   the epoch has moved and the release matches nothing.
 * **forfeit** — the fence plus ``AND expires_at <= :now``: the reaper's tool, which by
-  construction cannot steal a live lease.
+  construction cannot steal a live lease. It skips a record that somebody else has locked
+  instead of waiting for it, and answers ``False``: the reaper holds the domain row it just
+  recovered, and a worker that renewed this lease may save that same row next.
 
 Two details keep the store honest about *other people's* transactions. Every read here
 selects **columns, never the ORM entity**, so a lease row never enters the caller's identity
@@ -33,11 +35,10 @@ write this claim is supposed to be atomic with. And every DML statement runs wit
 ``synchronize_session=False`` for the same reason: the caller's session is theirs, and lease
 bookkeeping has no business rewriting what is loaded in it.
 
-``SELECT … FOR UPDATE SKIP LOCKED`` is added to the reaper's scan when the deployment says
-its backend supports it (``skip_locked=True``, the way ``terp jobs worker`` decides it for the
-outbox — the capability does not reach for the engine to find out). Leaving it off is a
-contention choice, never a correctness one: the scan is bounded and every forfeit is fenced,
-so two overlapping reapers recover disjoint sets either way.
+The reaper's scan locks nothing. A lock on the scanned leases would last until the first of them
+is recovered, and a worker that is late, or a job that the recovery starts, would wait for it
+while the reaper waits for them. The scan is bounded and every forfeit is fenced, so of two
+overlapping reapers one recovers a lease and the other leaves it alone.
 
 Nothing here is audited: a lease write is infrastructure on the lease's own table — the
 *domain* transition it accompanies is audited by the domain's own service, and auditing a
@@ -84,11 +85,8 @@ class DatabaseLeaseStore(LeaseStore):
     crashed holder's claim can be reaped at all. The clock is injectable so a test can
     expire a lease without sleeping.
 
-    *skip_locked* adds ``FOR UPDATE SKIP LOCKED`` to the reaper's scan on a backend that
-    supports it (PostgreSQL, MySQL, Oracle); it defaults off so the portable path is the
-    default, and ``terp leases reap`` sets it from the live engine exactly as
-    ``terp jobs worker`` does for the outbox. The capability deliberately does not reach for
-    the connection itself to find out.
+    *skip_locked* does nothing any more, and an app that passes it can leave it out. It locked
+    the scanned leases; now :meth:`forfeit` passes over a lease that somebody else has locked.
     """
 
     def __init__(
@@ -98,7 +96,6 @@ class DatabaseLeaseStore(LeaseStore):
         skip_locked: bool = False,
     ) -> None:
         self.clock = clock
-        self._skip_locked = skip_locked
         mark_durable_lease_store(self)
 
     # ----------------------------------------------------------------- acquire
@@ -221,18 +218,19 @@ class DatabaseLeaseStore(LeaseStore):
         )
         if kind is not None:
             query = query.where(col(ResourceLease.resource_kind) == kind)
-        if self._skip_locked:
-            query = query.with_for_update(skip_locked=True)
         return tuple(_as_lease(row) for row in session.exec(query).all())
 
     # ----------------------------------------------------------------- forfeit
     def forfeit(self, session: Session, lease: Lease) -> bool:
         now = self.clock()
+        abandoned = select(ResourceLease.id).where(
+            *_fence(lease), col(ResourceLease.expires_at) <= now
+        )
         return (
             self._apply(
                 session,
                 update(ResourceLease)
-                .where(*_fence(lease), col(ResourceLease.expires_at) <= now)
+                .where(col(ResourceLease.id).in_(abandoned.with_for_update(skip_locked=True)))
                 .values(holder=None, expires_at=None, touched_at=now),
             )
             == 1

@@ -69,6 +69,8 @@ class LeaseReapReport(BaseSchema):
     released: int
     failed: int
     purged: int
+    #: Renewed, released or taken by somebody else since the scan, so left alone.
+    skipped: int
 
 
 def _as_aware(value: datetime, reference: datetime) -> datetime:

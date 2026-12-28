@@ -352,6 +352,7 @@ jobs:
           tests/architecture/test_write_report.py
           tests/architecture/test_utc_datetime.py
           tests/architecture/test_waiting_for_a_connection.py
+          tests/architecture/test_lease_reaper.py
           tests/architecture/test_readiness_postgres.py
           tests/architecture/test_schema_window.py
           tests/architecture/test_seed_checksum.py

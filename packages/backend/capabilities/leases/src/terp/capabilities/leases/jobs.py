@@ -10,8 +10,9 @@ deploy, which is the whole reason it is a job and not a thread.
 
 The handler runs in a worker, post-commit, through the context-binding runner — so the
 domain recoveries it triggers are audited and actor-stamped exactly like any other write.
-It is safe to run concurrently with itself: the scan is bounded and every forfeit is
-fenced, so two reapers overlapping recover disjoint sets rather than the same lease twice.
+Each lease is a transaction of its own, so a recovery that fails takes nothing from the others.
+It is safe to run concurrently with itself: the scan is bounded and every forfeit is fenced, so
+when two cycles meet at one lease, one recovers it and the other leaves it alone.
 """
 
 from __future__ import annotations
@@ -28,7 +29,7 @@ from terp.core import (
     active_lease_store,
 )
 
-from terp.capabilities.leases.reaper import reap_expired_leases
+from terp.capabilities.leases.reaper import reap_in_the_job
 
 # A reap cycle is cheap and runs again on the next tick, so a long retry ladder would only
 # pile duplicate cycles behind a transient database blip. Two attempts, then wait for the
@@ -53,7 +54,7 @@ def _run_reap(ctx: JobContext, payload: LeaseReapPayload) -> None:
             "create_app(lease_store=DatabaseLeaseStore()) — the reaper has nothing to "
             "scan without it"
         )
-    reap_expired_leases(
+    reap_in_the_job(
         ctx.session,
         store,
         kind=payload.kind,
