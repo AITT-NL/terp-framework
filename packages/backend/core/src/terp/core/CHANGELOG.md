@@ -12,6 +12,421 @@ decision, 0001 onwards.
 
 <!-- towncrier release notes start -->
 
+## 0.56.0 — 2026-12-28
+
+### Security
+
+- **`create_app` refuses a CORS layer passed as middleware.** Which websites may call the API is
+  declared on the control plane, and an app that lets every website in (`*`) does not start in
+  production. Nothing read a `CORSMiddleware` passed to `create_app(middleware=[...])`, so an app
+  could open itself to every website that way, while its checks stayed green. `create_app` now
+  refuses that layer and every subclass of it, in every environment, and says where CORS is
+  declared. So do the refusals of a late `add_middleware`, which sent you to that place. We know of
+  no app that did this.
+
+### Added
+
+- **A form page can ask before typed work is lost.** Give `FormPage` two new props: `unsaved`, whether
+  something is not saved, and `saving`, whether a save is running. When somebody then presses a menu
+  entry, a crumb or Cancel, or goes back in the browser, the page asks: "Leave without saving?"
+  Staying is the first choice, and keeps what was typed. Closing or reloading the tab gets the
+  browser's own question. Nothing is asked after a good save, when only the search part of the address
+  changes, on signing out, or when the framework starts the app again in another tenant.
+  `useCreateDraft` now returns `unsaved` for it. The pages that create a user, a group, a tenant and a
+  member ask as well. They are a `FormPage` now, so their title and buttons are as wide as the fields,
+  and the fields stand on a card.
+
+- **Each page names its browser tab, and takes the focus when a person opens it.** The tab showed only the
+  name of the app, on every page, so two records in two tabs looked the same, and so did the history. It
+  now reads "Order 1001 · Order desk": the heading of the page and the name of the app, both in the
+  language of the app. The name of a record follows when it is loaded, and after signing out only the name
+  of the app is left. After a choice in the menu the focus stayed on the menu, and after a button that
+  opens another page it was lost. Now the heading of the new page has it, so a screen reader says where
+  the person is and Tab goes on from there. Nothing scrolls. The focus stays where it is on a first load,
+  when only the search part of the address changes, and while it is on something inside the page: "Next"
+  in the bar of a record, a tab with its own address, a field that takes the focus. A field in the header,
+  an open menu and a dialog keep it too. Somebody who uses the keyboard sees the focus ring around the
+  heading; after a click, or on a page whose title is visually hidden, there is none. On a phone the closing
+  menu gives the focus back to its button only when nothing else took it.
+
+- Projects with independent suites on a dedicated four-CPU Linux worker can
+  opt into paired tests and, separately, paired mutation checks in `terp verify`.
+  See [ADR 0285](docs/decisions/0285-independent-test-suites-can-share-four-cpus.md)
+  for prerequisites and rollback. Existing projects keep their scheduling.
+
+### Changed
+
+- **A slow screen without a page component is no longer replaced by an error in production.** Every screen
+  renders a page component such as `Page`, and the router refused one that had none after two seconds. It
+  could not tell a missing page from a slow answer, so a screen that showed "loading", or a good error
+  message, without a page around it disappeared in front of the person who used it. A production build now
+  shows it as it is. Development still refuses it after two seconds, and `terp verify --profile full` is
+  still red on a screen that never shows a page. It answers a screen's requests at once and without an error, so it does
+  not see a loading or error state that has no page around it: put the page around those too
+  (`terp guide frontend`). Who may open a screen never depended on this check (ADR 0059).
+
+- **`terp guide frontend` says where the reason for a switched-off button belongs.** Write it in
+  visible text beside the button. A tooltip on a disabled button reaches only somebody with a mouse,
+  because the button takes no focus.
+
+- **Every release now sorts its notes under headings.** Some releases had one list without headings.
+  From this release on, each note stands under Security, Added, Changed, Deprecated, Removed, Fixed or
+  Upgrade notes, so `terp guide changelog --since <your version>` can always show Security and Upgrade
+  notes first. A contributor writes a note as a file in `changelog.d` and not in `CHANGELOG.md`
+  (ADR 0286).
+
+- **A list from the server can say what the server sorts, and only those headers are sort buttons.**
+  Each header was a button unless its column turned it off. Where the request dropped the sort,
+  pressing it turned the arrow, and a screen reader said "ascending", but no row moved.
+  `HttpDataViewRepository` now takes `sort`, next to `search`: `false`, or the ids of the columns the
+  endpoint sorts. Any other header is plain text, and a sort on it in a link is neither shown nor
+  sent. A repository of your own says the same with `capabilities.sort`. Users, Groups, the two lists
+  of a group and the Audit log no longer offer a sort, because the server has one order for them.
+  A list also forgets a sort it had saved on a column that now has `enableSorting: false`.
+  A table with no control in it takes the keyboard focus itself, so that a wide one can still be
+  scrolled sideways.
+
+- **After a refused save the focus is on the first field with an error.** The error stood at the
+  field, but the focus was nowhere, because the button is switched off while it saves, or it stayed in
+  the field where somebody pressed Enter. Now the field that has to be corrected has it, and the page
+  scrolls there when its label or its error is out of sight or under a bar that stays in place. When
+  no field is named, the button that was pressed has the focus again, and the page stays where it is.
+  Somebody who types, opens a list or goes elsewhere while it saves is left alone. It holds for each
+  form in a `Stack as="form"`, for the sign-in page and for the short form of `ResourceList`, with
+  every kind of field: in a group of choices the chosen one, or the first, gets the focus, also in a
+  `ConfirmDialog`, and the list of a `Combobox` stays closed then, so that it does not lie over the
+  error. A `FileUpload` in a `Field` now tells a screen reader about its hint and its error.
+
+### Fixed
+
+- **A file that a job stored goes away when the job fails.** `FileService.store` in a background job
+  wrote the bytes to the storage at once. When the job then failed, its row was undone but the bytes
+  stayed, and each retry left another copy that nobody could see or delete in the app. The bytes are
+  now removed with the row, as in a request. This also holds for a savepoint that is rolled back while
+  the job goes on, and for a lease recovery that fails. Your own code gets the same from
+  `on_write_rollback` in `terp.core.db`: in a job it did nothing until now. You could notice this if a
+  job of yours stores files and sometimes fails. Copies from before the upgrade stay: they are the
+  objects in your storage whose key is in no `storage_key` of the `file_object` table.
+
+- **When one screen fails, the menu stays.** A screen that threw an error, or a part of it that could
+  not be loaded after a deploy, took the whole app away. Only an English line and a button that showed
+  the error's own text to everybody were left. Now only the screen is replaced. A page says that it could
+  not be shown and offers to reload, in the language of the app. Another menu entry leads on, and the same
+  one tries again; a part that could not be loaded needs the reload. A screen that throws the router's
+  `notFound()` keeps the menu too, and says that the item could not be found. The error still reaches the
+  console and `terp verify --profile full`, and only development shows its text. When the menu itself fails,
+  the same page is shown without it.
+
+- **`CurrentUserResolver` can be imported from `terp.capabilities.auth` again.** The package went on
+  listing the name, but since 0.55.0 importing it gave an `ImportError`. CI now refuses a package
+  that lists a name it does not have.
+
+- **`diff-mutation` no longer blames an app for lines it did not write.** One argument added
+  to a call of several lines made the check ask about every argument in it. An app that
+  adds `permission_enforcer=enforce_permission` to `create_app(...)` in `app/main.py` got ten
+  findings on the template's own lines. The check now asks only about mutants that alter a line
+  the change wrote, and names that line in the report. Nothing to do in an app; tests written
+  only to answer such a finding may stay or go.
+
+- **A new app keeps one Terp version when a patch release follows.** The template pinned
+  the backend exactly but let npm take any later patch of the `@terpjs/*` packages. An app
+  created from 0.55.0 after 0.55.1 came out started with a 0.55.1 frontend, and
+  `platform-install` was red from its first check. The template now pins both halves
+  exactly. An existing app with that red check: remove the `^` before each `@terpjs/*`
+  version in `frontend/package.json` and `conformance/package.json`, then run
+  `npm install` for both; the check now says so.
+
+- **A page that reads its record again no longer loses the focus.** After a change was saved, the page
+  of a user, a group or a tenant shows only that it is loading, and the button that was pressed goes
+  away with the rest. When the page is back and nobody has the focus, its heading has it. This holds
+  for every page with `isLoading`, but never for the first load.
+
+- **A page that has nothing to show has a heading, and says what is wrong.** Three places were left bare:
+
+  - An address that you have no access to showed one loose line beside the menu. It is a page now, with the
+    heading "Something went wrong", a title in the tab and the focus on its heading. It says the same
+    whatever is at that address. An app's own `unauthorized` view is still used.
+  - A record that could not be read kept a heading that was loading for ever, so a screen reader said
+    "Loading..." above the error. The heading and the tab now have the name that the trail knows, and else
+    "Something went wrong". An ancestor in the trail without a name is left out. When the record is read after all,
+    its own name is back. When the error takes away the button that was pressed, the heading has the focus.
+  - An app that could not reach its server showed a box across the whole window, without a heading or anything to
+    press. It now has the frame of the sign-in page, a heading, a title in the tab and a button that loads the page
+    again. An app's own `unreachable` content is still used.
+
+- **A refusal on the packaged screens is in the language of the app.** A Dutch administration showed the
+  server's English sentence when somebody chose a weak password, gave a new user an address that another
+  account has, took the last administrator away, or deactivated their own account. So did the sign-in of an
+  account with a role that the app does not have, and an app that shows why the server refused an upload or a
+  download. All of these have words now, in English and Dutch. A weak password is explained with the
+  numbers of the app's own `PasswordPolicy`: "Use at least 12 characters." For that, the answer
+  `weak_password` lists each reason in `details`, and a reason can carry its number in the new field `limit`,
+  which `ErrorDetail` in `terp.core` has too. `ApiError` keeps them in `reasons`. An older server without
+  them still has its sentence shown, and so has a check of your own that raises `WeakPasswordError` without
+  `details` or a `PasswordPolicy` that adds a rule of its own. Words that an app gives to a code with `ErrorMessagesProvider` still win.
+
+  **The same goes for a request that the app did not answer.** While a server restarted, or without a
+  connection, a page said "Request failed (HTTP 502)" or "Failed to fetch". It now says that the application
+  cannot reach its server, also when the connection breaks halfway a download. The sign-in says so too, where
+  it asked to check the credentials. This works for each request of `useTerpClient`, on every screen that uses
+  `ErrorState`, `ResourceList` or `useErrorMessage`.
+
+- **The user page and the group page say in the dialog why an action was refused.** The reason was a
+  message in the corner, behind the open dialog: it was hard to read, a screen reader could not reach
+  it, and it was gone after five seconds. It now stays in the dialog until you try again or close it,
+  and a password that is too weak is explained at its field, with what you typed still there. This
+  also holds for the role a user or a group has in one module. If you leave the page before the
+  answer comes, the reason is still a message in the corner. When somebody else changed or removed the user,
+  the group, the member or the permission in the meantime, the dialog closes, a message says so, and
+  the page shows how it is now. A change of role kept failing there until you loaded the page again.
+
+- **The members page and the tenant page follow what somebody else removed.** When a member or a tenant was
+  removed while you had its question open, the dialog stayed open and said that the item could not be found, however
+  often you tried. The dialog now closes, a message says so, and the page shows how it is now. If you leave the page
+  before the server refuses, the reason is a message in the corner instead of being lost.
+
+- **Removing a file no longer loses its bytes when the removal is undone.** `FileService.remove`
+  deleted the bytes in the storage before the database had accepted the removal. When it was undone
+  after that, the file came back in the list and could not be opened any more. This happened when
+  something else in the same `write_transaction` or job failed, when a savepoint was rolled back, and
+  also in a single removal, when somebody renamed the same file at that moment. The bytes now go as
+  the last step before the commit. Files that already lost their bytes do not come back: opening one
+  answers `404`, "The file's content is no longer available." Your own code can do the same with
+  `before_write_commit` in `terp.core.db`. It is for something outside the database that cannot be
+  taken back, such as an object in a store of your own that goes with its row.
+
+- A Vitest test or hook timeout reported as a killed mutant now leaves
+  `frontend-diff-mutation` red with an unfinished result.
+
+- **`terp check` no longer says "app is clean" where there is no app.**
+  In `frontend/` or `tests/`, or one folder above the app, it found nothing wrong and ended green, so
+  you could believe the app was checked. It now ends red, names the folder it looked in, and says where
+  the app is when it finds one close by. A `--package` that is not there beside an app is red too.
+  `terp verify` does the same in its `architecture` check. The `json` and `check-report` formats answer
+  `"ok": false`, no evaluated rules, and the reason in `error`. A package without an app is checked as
+  before, and the answer now says that it looked at the folder itself. With `--package engine` the
+  answer says "engine is clean".
+
+- **A double click on the button that opens a `ConfirmDialog` no longer closes the dialog again.** The
+  second click landed beside the dialog, which counts as "no", so the question flashed and was gone.
+  One click beside the dialog still closes it.
+
+- **An address that no route has shows a page in the language of the app.** Only the English words "Not Found"
+  stood beside the menu, without a heading. Now it is the page that an address with a wrong value has: "This
+  item could not be found.", with a title in the tab and the focus on its heading. An app that gave its router a
+  `defaultNotFoundComponent` keeps its own page. Before signing in there is only the sign-in page, as before.
+
+- **The lease reaper no longer puts back work that is still being done.** A worker could renew its
+  lease, or finish, just after the reaper had looked. The reaper put its row back in the queue
+  anyway, so the work was done twice. It now looks at the lease again, and undoes a recovery when
+  the lease turns out to be in use. Such a lease is counted as `skipped`, a new number in
+  `terp leases reap`, in the answer of `POST /reap` and in `ReapResult`. The reaper also no longer
+  waits for a worker that is saving its row and giving its lease back. On PostgreSQL such a worker
+  could lose its work, because the database ended one of the two. That can still happen beside a
+  recovery that ends the lease first and saves its row after that, so save the row first. And in the
+  `leases.reap` job, a recovery that failed also undid the ones before it in the same run. The job
+  now saves each recovery by itself, as the command does (ADR 0095).
+
+- **A list without a search box no longer keeps a search it had saved.**
+  A list on the client saves its search with the rest of the view. When the app later turned the
+  search box off, a repository that searches by itself still got the saved text: rows were missing,
+  and nothing on the page showed the search. A list whose repository says `search: false` now forgets it.
+  A search that comes through `serverQuery` is passed on as before, because the page may have a search
+  field of its own.
+
+- **On a phone a `ConfirmDialog` has room beside it, and it stays open while its request runs.** It
+  touched both edges of the screen; it now keeps the same distance as the page. A long name without a
+  space and two long buttons stay inside it, also with large text. While the request ran, pressing
+  Escape a few times made the dialog vanish: the page behind it could not scroll any more, and a
+  refusal was shown in a dialog that nobody saw. A dialog with a field for a file also closed when
+  somebody left the file picker without a choice. Now it stays.
+
+- **A `ConfirmDialog` no longer loses the focus of somebody who uses the keyboard or a screen reader.**
+  After a refused request the focus is on the button that was pressed, or on the field with the error
+  when the dialog has one. It was nowhere, because the button is switched off while the request runs.
+  When the dialog closes, the focus is back on the button of the row's menu that led to it, and that
+  also holds for a dialog that an app shows only while it asks. Somebody who moved the focus in the
+  meantime keeps it. The other menus of a `DataView`, such as the number of rows, now give the focus
+  back to their button too. An app changes nothing for this.
+
+- **A sync run no longer says `running` for good after its worker died.** When a worker was killed in
+  the middle of a sync outside a job, the lease reaper closed its run. But when the next sync of that
+  source started before the reaper came by, the reaper never saw the run, and it stayed `running`. The
+  next sync now closes it as `failed`, with the same message as the reaper, and with an audit record.
+  Runs that are stuck from before the upgrade are closed the same way, by the first sync of their
+  source. In a job this is saved together with the job, so when that job fails, the sync after it
+  closes the run. A worker that comes back late does not change the result, and still gets
+  `LeaseLostError`. You could notice this if you call `SyncService.pull` or `push` outside a job and
+  use a lease store. Without a lease store nothing changes.
+
+- **`terp guide leases` says what a lease protects, and shows a last save that is safe.** The guide,
+  `AGENTS.md` and the docstrings said that a worker which lost its lease cannot write over its
+  successor. That is true for the lease itself, not for your own rows: a worker that stalls after
+  its last heartbeat could still save. The guide now prints a run that calls `renew_lease` in the
+  `write_transaction` that saves, and stops with `LeaseLostError` when the lease is gone. A second
+  example does the same by epoch, for a lease that was taken earlier. A job whose handler takes
+  the lease itself and saves on `ctx.session` was safe and stays so. Nothing about a lease works
+  differently. If your app saves leased work outside such a job, for example in a script, a worker
+  of its own or a route that stores a worker's result, look at that code: without this step a
+  worker that was replaced can still save.
+
+- **`terp maintenance` compares the `@terpjs/*` packages again under npm 12.** npm 12 answers
+  `npm view <package> version --json` with a list of one version, where older versions of npm answer
+  the version itself. The report took that for no answer. It listed the npm registry as a source that
+  could not be read, and never said that a newer set of front-end packages is there.
+
+### Upgrade notes
+
+- **An app with a language of its own adds three texts.** The page that stands in the place of a failed
+  screen has the keys `pageFailedTitle` ("This page could not be shown."), `pageFailedDescription`
+  ("Reload the page to try again. If this keeps happening, ask an administrator for help.") and
+  `reloadPage` ("Reload the page"). English and Dutch are there. Any other catalog of `TerpStrings` must
+  have them: the lint names what is missing, and the app does not start without it.
+
+- **A test that finds these pages by their text may find more now.** The page without access has an `h1`, and
+  its sentence is in an alert. `RequireAuth` shows an `h1` and the button "Reload the page" when the server
+  does not answer. A `Page` with an `error` and `title={null}` has the heading "Something went wrong" instead
+  of "Loading...", where it never had a name. A browser test that takes any first heading as the sign that its
+  page is there should ask for that heading by name. `loginHeading()` of `@terpjs/conformance` finds only the
+  heading above the sign-in form, so no longer the page that asks in which tenant somebody works. No new texts: `TerpStrings` already had all of these.
+
+- **An app with a language of its own adds ten texts.** English and Dutch are there. Any other catalog of
+  `TerpStrings` must have these keys: the lint names what is missing, and the app does not start without it.
+
+  - `errorCodeLastAdminProtected`: "This is the last active administrator. Make somebody else an administrator first."
+  - `errorCodeOwnAccount`: "You cannot do this to your own account. Ask another administrator."
+  - `errorCodeAddressTaken`: "Another account already has this email address. Use a different one."
+  - `errorCodeUndeclaredRole`: "This account has a role that this app does not have. Ask an administrator to give it another role."
+  - `errorCodeFileTypeNotAllowed`: "This kind of file is not allowed here. Choose another file."
+  - `errorCodeFileContentMismatch`: "The content of this file does not match its type. Choose another file."
+  - `errorCodeFileQuarantined`: "The malware scan rejected this file, so it cannot be downloaded."
+  - `passwordTooShort`: "Use at least {limit} characters."
+  - `passwordTooSimple`: "Use at least {limit} of these kinds of characters: lowercase letters, uppercase letters, digits and symbols."
+  - `passwordTooCommon`: "Choose a password that is harder to guess, without common words."
+
+  The API document has one optional field more, `limit` in `TerpErrorReason`, so `openapi.json` and the
+  generated client change when you make them again. A test finds these words instead when it looks for the
+  server's sentence on the screen, for "Request failed (HTTP 502)" or "Failed to fetch", or for "Check your
+  credentials" after a sign-in that failed because of the server.
+
+  `useErrorMessage` gave `null` for a failed request without the `detail` or `code` of the platform. It now
+  gives words there. That is right for a proxy or a lost connection, but it is also so for a route of your own
+  that answers 409 with nothing in it, or with a body of its own. Does a screen of yours have words of its own
+  for that, as in `messageForCode(error) ?? "This order is already paid"`? They are no longer reached. Look at
+  `error.status` first, or let the route raise an `AppError` with a `code`.
+
+- **Removing many files in one unit: give each file a unit of its own.** The storage is now asked at the
+  end, just before the commit. A single `FileService.remove` works as before, and still raises the error
+  of the storage itself. Look at your code in these cases:
+
+  - It removes several files in one `write_transaction`, one route with `WriteSessionDep` or one job.
+    When the storage refuses one file, the error, such as `FileStorageError`, comes when the unit
+    commits, and it undoes the whole unit. The files before it have then lost their bytes, and they are
+    back in the list. A savepoint around each removal, to skip a file that fails, does not help any more.
+    Remove each file in a unit of its own, for example with one job per file.
+  - It has a `StorageBackend` of its own that keeps the bytes in the same SQLite file as the app. The
+    transaction now holds the lock of that file when `delete` is called, so `delete` waits for it and
+    fails. Give the bytes a database file of their own. PostgreSQL has no problem with this.
+
+- **Turn the question on for each form page, and add four texts to a language of your own.** No page of
+  your app asks until you say what is not saved:
+
+  - with `useCreateDraft`: `const { draft, setDraft, unsaved, submitting, submit } = useCreateDraft(...)`
+    and `<FormPage unsaved={unsaved} saving={submitting} ...>`;
+  - with `useVersionedEditor`: `<FormPage unsaved={editor.dirty} saving={editor.saving} ...>`;
+  - with state of your own: two booleans, for example `unsaved={name !== ""} saving={saving}`. Always
+    give both, and go to the next page while `saving` is still true or in the step that ends it, also
+    from an effect on that step. With `unsaved` alone the question also comes after a good save.
+
+  An app with a language other than English and Dutch adds these keys to its catalog of framework
+  texts. Until then `frontend-boundaries` is red and the app does not start: `unsavedTitle` ("Leave
+  without saving?"), `unsavedDescription` ("What you entered on this page will be lost."),
+  `unsavedLeave` ("Leave") and `unsavedStay` ("Stay on this page"). A test that types on one of the
+  four administration pages and then leaves has to press "Leave".
+
+- **A `terp check` that was green without checking an app can turn red.** Look at the scripts and CI
+  steps that run it outside the folder with your `app/`, also at the top of a repository that has its
+  app in `backend/app`. Run it in the folder that holds `app/`, or name that folder with `--root`. When
+  you check a second package beside the app, name the package as well: write `terp check --package engine`
+  where you had `terp check --root engine`. The same holds for a package with an app one folder down,
+  such as `example/app`. An `app/` folder without any Python in it is red too, and so is `--root tests`
+  or `--root migrations`, which most rules do not read. In a project without an `app/` of its own,
+  `terp verify` now reads `[tool.terp.arch]` from that project's `pyproject.toml`, as `terp check` does,
+  so it can report findings in the folders you list there.
+
+- **The framework sets `document.title` now.** An app that did so itself can remove that code: the title
+  of the page is enough. Where it stays, it wins when it runs in an effect of the screen after the page
+  has its title, and the framework writes again when the title of the page changes or the page goes away.
+  The `<title>` in `frontend/index.html` is still what the tab says until the first page is shown. A
+  browser test that expects the focus on the menu after a choice there, or on nothing after a button that
+  opens another page, now finds it on the heading. A test that looks for "Not Found" at an address that no
+  route has finds "This item could not be found.". The heading of a page that failed, and of an address that
+  does not exist or has a wrong value, is "Something went wrong" without the full stop. An `errorTitle` of
+  your own loses a full stop at its end there too, and keeps it in a message.
+
+- **You pass a `CORSMiddleware` to `create_app(middleware=[...])`.** The app no longer starts, also
+  on your own machine. Remove the layer and declare `SecurityConfig(cors=...)` on the control plane:
+  `CorsPolicy.from_environment()` allows the websites that `BACKEND_CORS_ORIGINS` names in each
+  environment, and `CorsPolicy.allow([...])` allows a list in your code. Both take
+  `allow_credentials`, `allow_methods`, `allow_headers` and `expose_headers`. Name each website: a
+  pattern (`allow_origin_regex`) is not supported, and `*` works only in `CorsPolicy.allow`, without
+  credentials and outside production. If only pages on the app's own address call the API,
+  `CorsPolicy.disabled(reason=...)` is enough.
+  `uv run terp guide security` explains the choice. Other middleware works as before.
+
+- **The answer of the lease reaper has one number more, `skipped`.** The recoveries that you
+  registered need no change when they use the lease functions of `terp.core`, such as
+  `release_lease`, `forfeit_lease` and `hold_lease`, and enqueue their jobs on the default queue or
+  the outbox. Look at these points:
+
+  - The `leases` module answers `POST /reap` with the new number, so `terp verify` reports that your
+    API document is out of date. Run `terp openapi` and make your client again.
+  - A test that compares the whole answer, or a whole `ReapResult`, has to expect `skipped` too.
+  - A recovery that ends its lease in another way, for example with a method of a store object, is
+    now undone and counted as failed. The log says which functions to call instead. With
+    `InMemoryLeaseStore`, which cannot undo anything, it is counted as skipped, and its lease is gone.
+  - Does a recovery enqueue a job on a queue that sends at once, such as `CeleryJobQueue` or one of
+    your own? Use the outbox for it. Such a queue sends the job before the recovery is saved. A
+    worker that is faster finds nothing to do, and because it had the lease for a moment, the
+    recovery is undone. The row then stays as it is, and no later cycle finds it. The log says so, at
+    the level INFO.
+  - Has your own lease store a `release` of its own? For the lease that is being recovered, the
+    reaper calls `forfeit` of your store instead, without arguments of your own.
+  - `DatabaseLeaseStore(skip_locked=True)` still works, but the option does nothing any more. Leave
+    it out. Reapers that run side by side now begin the same recoveries. Each one is still saved
+    only once, but what it does outside the database, like sending a mail, can happen more often.
+  - The `leases.reap` job now saves after each lease. If a job of your own calls its handler after a
+    write of its own, call `reap_expired_leases` there instead, or your write is saved with it.
+
+- **Look at lists that say `search: false` and still pass `search` on.** Search your frontend for
+  `search: false`, and read the `request` next to it. If it sends `search` and the page has no
+  search field of its own, leave it out: a link with `?q=...` in it searches that list, and nobody can
+  see or clear it. A list on the client that says `search: false` also no longer follows a search
+  from a `ViewStateRepository` of your own. Bind your field through `serverQuery` instead.
+
+- **Look for lists whose sort buttons do nothing.** Search your frontend for
+  `new HttpDataViewRepository` and read each `request`. When it does not use `sort`, write
+  `sort: false` next to `search`. When the endpoint sorts some columns, pass `sort` on and name them:
+  `sort: ["name", "created_at"]`. You can then drop `enableSorting: false` from columns that had it
+  only for this. A list that does not say anything keeps a button on every header, as before.
+  A list on the client can open in another order. It no longer follows a sort from its view state,
+  saved or given by a `ViewStateRepository` of your own, on a column with `enableSorting: false`. Put
+  the rows in that order yourself, or leave the header on.
+
+- **Remove code of your own that moves the focus to a field after a refused save.** Look for
+  `.focus()` in a submit handler, or in an effect that follows the errors. Such code keeps working,
+  with one exception: a submit handler that puts the focus on the field in which somebody pressed
+  Enter. The focus is there already, so the form does not notice, and moves it to the first field with
+  an error. To keep it on that field, give it the focus in an effect that follows the errors: that
+  comes later and wins. An app without such code changes nothing, as long as the field gets its
+  `error` (or `aria-invalid`). The form knows best that a save has ended when `onSubmit` is an `async`
+  function that waits for it, and when the button is switched off meanwhile (`loading` or `disabled`).
+  An `async` function that does not wait for the save tells the form that it has ended at once: an
+  answer that comes later may then move nothing, also when the button is switched off.
+  A test that expects the focus on the button, or on nothing, after a refused save now finds it on the
+  field. A button of your own that saves in its `onClick`, without the form, gets none of this: make
+  it `type="submit"`.
+
 ## 0.55.1 — 2026-12-26
 
 - **A large frontend suite gets twelve minutes to start mutation testing.** Before trying
