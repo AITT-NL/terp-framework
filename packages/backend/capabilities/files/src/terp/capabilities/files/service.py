@@ -35,10 +35,10 @@ the storage backend registered under the file's **storage profile** (ADR 0057):
 * :meth:`FileService.remove` — the delete folds both stores into **one** owner-gated,
   audited transaction (:meth:`FileService._after_write`): the kernel authorizes the
   per-row write first (a caller who may not delete the row never reaches the bytes), then
-  the profile's backend resolves fail-closed and the blob is removed *before* the row
-  delete commits — so a backend failure rolls the whole unit back (the row, which alone
-  holds the key, survives and the delete stays retryable by id) and a committed delete
-  never leaves an orphan blob behind.
+  the profile's backend resolves fail-closed and the blob is removed as the **last step
+  before the commit** — so a write that is undone keeps the file, a backend failure rolls the
+  whole unit back (the row, which alone holds the key, survives and the delete stays retryable
+  by id) and a committed delete never leaves an orphan blob behind.
 
 What an upload may claim to be — the content-type allowlist (ADR 0068) and the magic-byte
 check (ADR 0076) — lives in :mod:`terp.capabilities.files.content_types`; ``store`` is the
@@ -55,7 +55,7 @@ from typing import BinaryIO, ClassVar
 
 from sqlmodel import Session, SQLModel
 
-from terp.core.db import on_write_rollback
+from terp.core.db import before_write_commit, on_write_rollback
 from terp.core import AuditAction, BaseService, NotFoundError, ValidationFailedError
 from terp.core._internal.row_reader import vouched_owner_read  # arch-allow-no-internal-imports: a file served through a declared reference or an app-signed link was authorized before its row is read, and its reader is not its owner; vouching is _internal so app modules cannot read past the owner filter
 
@@ -441,15 +441,15 @@ class FileService(BaseService[File, FileCreate, FileUpdate]):
     def remove(self, session: Session, file_id: uuid.UUID) -> None:
         """Delete a file: its bytes and its metadata row as one atomic, owner-gated unit.
 
-        Delegates to the audited ``delete`` chokepoint; the blob removal is folded into
-        that same transaction by :meth:`_after_write` (below). The kernel authorizes the
-        per-row write **first** (a caller who may not delete the row is refused before any
-        byte I/O), and the row — which alone carries the ``storage_key`` — is destroyed
-        **only after** its bytes are gone: if the backend delete fails the whole unit rolls
-        back, so the row survives and the delete stays **retryable by the same id** (never
-        the silent, unretryable orphan a post-commit byte delete would leave, whose key
-        died with the row and whose id now 404s). Blob delete is idempotent, so a replay is
-        a safe no-op.
+        Delegates to the audited ``delete`` chokepoint, which authorizes the per-row write
+        **first** (a caller who may not delete the row is refused before any byte I/O). The
+        bytes go when the transaction is about to commit (:meth:`_after_write`), so a
+        ``write_transaction`` or a job that is undone keeps the file. If the backend delete
+        fails, the whole unit rolls back: the row, which alone carries the ``storage_key``,
+        survives and the delete stays **retryable by the same id** (never the silent,
+        unretryable orphan a post-commit byte delete would leave, whose key died with the row
+        and whose id now 404s). In a unit of several writes that failure is raised where the
+        unit commits. Blob delete is idempotent, so a replay is a safe no-op.
         """
         self.delete(session, file_id)
 
@@ -458,18 +458,17 @@ class FileService(BaseService[File, FileCreate, FileUpdate]):
     ) -> None:
         """Fold a deleted file's blob removal into its row delete's own transaction.
 
-        The kernel calls this inside the write's unit of work — for a delete, *after* the
-        per-row owner gate and *before* the row delete is staged and committed. Removing
-        the bytes here (rather than after the commit) is what makes the two-store delete
-        atomic and retryable: the backend resolves fail-closed first (an unregistered
-        profile refuses before any byte I/O), and if the delete fails the exception aborts
-        the whole unit, so the metadata row is not destroyed while its bytes remain — the
-        orphan-free, id-retryable guarantee. Create / update writes carry no blob side
-        effect, so they pass straight through.
+        The kernel calls this inside the write's unit of work, *after* the per-row owner gate.
+        The backend resolves here, fail-closed (an unregistered profile refuses before anything
+        is staged). The removal itself waits until the database has accepted the row's delete
+        and the transaction is about to commit: any later write, check or savepoint can still
+        undo the delete, and the row would come back without its bytes. Create / update writes
+        carry no blob side effect, so they pass straight through.
         """
         super()._after_write(session, entity, action)
         if action is AuditAction.DELETED:
-            resolve_storage_backend(entity.storage_profile).delete(entity.storage_key)
+            backend, key = resolve_storage_backend(entity.storage_profile), entity.storage_key
+            before_write_commit(session, lambda: backend.delete(key))
 
 
 __all__ = [

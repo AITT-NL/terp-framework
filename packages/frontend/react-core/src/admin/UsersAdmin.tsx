@@ -80,6 +80,7 @@ export function UsersAdmin() {
       new HttpDataViewRepository<UserRead>({
         getRowId: (u) => u.id,
         search: false,
+        sort: false,
         request: async ({ skip, limit }, signal) => {
           const page = unwrap(
             await client.GET("/api/v1/users/", {

@@ -104,6 +104,11 @@ class StorageBackend(abc.ABC):
     retry can never fail on an already-gone blob). ``open_range`` has a default that works
     for every adapter; one that can read a part of a blob from its store overrides it.
 
+    When ``delete`` runs: just before the transaction that removes the row commits, in the
+    context where the removal was asked for. That transaction still holds its locks, so
+    ``delete`` must not wait for a lock of the app's own database. An app on SQLite whose
+    adapter keeps the bytes in a database gives them a file of their own.
+
     Threads: the upload route calls ``put`` from a worker thread, for one file at a time in
     each API process (ADR 0251). Everything else can come from several threads at once, also
     while that route stores a file: downloads, deletes, and a route of an app's own that calls

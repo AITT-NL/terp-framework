@@ -68,6 +68,7 @@ from terp.capabilities.auth.schemas import (
     NativeSession,
 )
 from terp.capabilities.auth.second_factor import MfaRequiredError, SecondFactor
+from terp.capabilities.auth.seams import CurrentUserResolver
 from terp.capabilities.auth.snapshot import AuthenticatedPrincipal, resolve_token_version
 from terp.capabilities.auth.throttle import (
     AccountLockedError,

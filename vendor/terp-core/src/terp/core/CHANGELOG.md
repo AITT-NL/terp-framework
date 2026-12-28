@@ -10,14 +10,7 @@ publishes from the same tag
 The full rationale trail lives in [docs/decisions/](https://github.com/AITT-NL/terp-framework/tree/main/docs/decisions) — one ADR per
 decision, 0001 onwards.
 
-## Unreleased
-
-- Projects with independent suites on a dedicated four-CPU Linux worker can
-  opt into paired tests and, separately, paired mutation checks in `terp verify`.
-  See [ADR 0285](docs/decisions/0285-independent-test-suites-can-share-four-cpus.md)
-  for prerequisites and rollback. Existing projects keep their scheduling.
-- A Vitest test or hook timeout reported as a killed mutant now leaves
-  `frontend-diff-mutation` red with an unfinished result.
+<!-- towncrier release notes start -->
 
 ## 0.55.1 — 2026-12-26
 

@@ -18,6 +18,7 @@ from terp.core import (
     RetryPolicy,
     enqueue,
 )
+from terp.core.db import on_write_rollback
 from terp.core.jobs import configure_jobs
 from terp.core._internal.session_guard import WriteGuardedSession
 from terp.core._internal.session_guard import UnauditedWriteError
@@ -214,6 +215,27 @@ def test_a_journal_failure_preserves_the_original_handler_error(
     assert calls == ["bad", "bad", "last"]
     if handler_fails:
         assert "Job journal failed after the handler failed" in caplog.text
+
+
+def test_an_undone_read_does_not_clean_up_after_a_committed_write(engine):
+    cleaned = []
+
+    def handler(context, payload):
+        with Session(engine) as own:
+            Rows().create(own, payload)
+            own.commit()
+            assert own.exec(select(JobRow)).one().label == "kept"
+            on_write_rollback(own, lambda: cleaned.append("removed"))
+        raise ValueError("the job failed")
+
+    job = JobDefinition(name="workers.own-session", payload_schema=Payload, handler=handler)
+    configure_jobs(JobCatalog([job]))
+    with pytest.raises(ValueError, match="the job failed"):
+        run_job(
+            JobEnvelope(name=job.name, payload={"label": "kept"}),
+            session_factory=lambda: WriteGuardedSession(engine),
+        )
+    assert cleaned == []
 
 
 def test_a_job_handler_cannot_commit_directly(engine):

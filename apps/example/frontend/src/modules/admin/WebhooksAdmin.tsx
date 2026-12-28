@@ -105,6 +105,7 @@ export function WebhooksAdmin() {
       new HttpDataViewRepository<SubscriptionRead>({
         getRowId: (s) => s.id,
         search: false,
+        sort: false,
         request: async ({ skip, limit }, signal) => {
           const page = unwrap(
             await client.GET("/api/v1/webhooks/subscriptions", {

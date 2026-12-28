@@ -14,10 +14,11 @@ each of those words:
 
 * **Expiry** turns a crash into a timeout. A holder that stops heartbeating loses the
   resource at ``expires_at`` without anyone having to decide that it died.
-* **The epoch is a fence.** A holder proves ownership with ``(holder, epoch)``, so a
-  process that was paused past its expiry — and whose resource was granted to a
-  successor — cannot renew, release or report: its epoch is stale and every write is
-  refused. Without a fence, expiry alone lets a zombie clobber its successor.
+* **The epoch is a fence around the lease.** A holder proves ownership with ``(holder,
+  epoch)``, so a process that was paused past its expiry — and whose resource was granted
+  to a successor — cannot renew, release or report. The fence does not reach your tables:
+  a late save is safe only when its transaction also renews the lease, or took it, as
+  a job handler that takes the lease itself does. Example: ``terp guide leases``.
 * **The reaper closes the loop.** Expiry frees the *resource*; it does not walk the
   *domain row* back. A domain registers a :data:`LeaseReaper` per resource kind
   (:func:`register_lease_reaper`) — the one piece only the domain can write — and the
@@ -71,6 +72,7 @@ from typing import Final
 
 from sqlmodel import Session
 
+from terp.core._lease_context import recovering_store
 from terp.core.errors import ConflictError
 from terp.core.runtime import register_runtime_seam
 
@@ -112,10 +114,9 @@ class LeaseHeldError(ConflictError):
 
 
 class LeaseLostError(ConflictError):
-    """409 — the caller's lease expired (or was re-granted); it may no longer write.
+    """409 — the caller's lease expired (or was re-granted); it must stop.
 
-    The fail-closed half of the fence: a holder that has been superseded is told to stop
-    rather than allowed to finish over the top of its successor.
+    A holder learns this when it renews or sends a heartbeat, never when it saves.
     """
 
     code = "lease_lost"
@@ -273,7 +274,7 @@ class LeaseStore(ABC):
 
     @abstractmethod
     def forfeit(self, session: Session, lease: Lease) -> bool:
-        """Clear an expired *lease* after its reaper ran; ``False`` if already re-granted."""
+        """Clear an expired *lease* after its reaper ran. ``False``: it is in use, so undo that."""
 
     @abstractmethod
     def purge(self, session: Session, *, idle_seconds: float) -> int:
@@ -528,11 +529,10 @@ def configure_leases(store: LeaseStore | None = None) -> None:
 def active_lease_store() -> LeaseStore | None:
     """The installed store, or ``None`` when this app wired none.
 
-    A capability that leases *optionally* — running unleased exactly as it did before —
-    checks this rather than catching :class:`LeaseError`, so "no store configured" stays a
-    wiring answer and is never confused with a real failure mid-work.
+    A capability that leases *optionally* checks this rather than catching :class:`LeaseError`.
+    In a recovery that the reaper runs, it is the reaper's stand-in for the installed store.
     """
-    return _active_store
+    return recovering_store.get() or _active_store
 
 
 def reset_leases_runtime() -> None:
@@ -590,14 +590,14 @@ def is_durable_lease_store(store: LeaseStore | None) -> bool:
 
 def _require_store() -> LeaseStore:
     """The active store, or a :class:`LeaseError` naming the wiring that is missing."""
-    if _active_store is None:
+    if (store := active_lease_store()) is None:
         raise LeaseError(
             "no lease store is configured; pass create_app(lease_store=...) — e.g. "
             "terp-cap-leases' DatabaseLeaseStore, which keeps leases in the same "
             "database as the rows they protect. There is deliberately no in-process "
             "default: a per-process lease would let two workers hold one resource."
         )
-    return _active_store
+    return store
 
 
 def acquire_lease(
@@ -666,7 +666,7 @@ def expired_leases(
 
 
 def forfeit_lease(session: Session, lease: Lease) -> bool:
-    """Clear an expired *lease* once its reaper ran; ``False`` if already re-granted."""
+    """Clear an expired *lease* once its reaper ran. ``False``: it is in use, so undo that."""
     return _require_store().forfeit(session, lease)
 
 
@@ -684,8 +684,8 @@ class LeaseGuard:
 
     * :meth:`heartbeat` is cheap to call per record — it writes only once the lease is
       past its half-life — and **raises** :class:`LeaseLostError` when the lease is gone,
-      rather than returning a boolean a caller can forget to check. Losing a lease means a
-      successor may already be doing this work, so stopping is the only safe answer.
+      because a successor may already be doing this work. It does not protect a later save:
+      call :func:`renew_lease` in the transaction that saves (``terp guide leases``).
     * :meth:`release` is idempotent, so a ``finally`` block can call it unconditionally.
 
     Used as a context manager it cannot leak a lease::

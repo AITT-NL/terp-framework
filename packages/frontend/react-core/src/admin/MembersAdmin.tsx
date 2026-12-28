@@ -48,7 +48,7 @@ function buildColumns(
   formatDate: (value: string) => string,
   rungs: readonly AdminRoleOption[],
 ): DataViewColumn<MemberRead>[] {
-  const columns: DataViewColumn<MemberRead>[] = [
+  return [
     { id: "name", header: strings.userField, accessor: nameOf, meta: { mobileSlot: "title" } },
     {
       id: "role",
@@ -65,8 +65,6 @@ function buildColumns(
       meta: { mobileSlot: "date", width: "sm" },
     },
   ];
-  // The server has one order for them.
-  return columns.map((column) => ({ ...column, enableSorting: false }));
 }
 
 /**
@@ -105,6 +103,7 @@ function Members({ tenant }: { tenant: string }) {
       new HttpDataViewRepository<MemberRead>({
         getRowId: (m) => m.id,
         search: false,
+        sort: false,
         request: async ({ skip, limit }, signal) => {
           const page = unwrap(
             await client.GET("/api/v1/tenancy_members/", {

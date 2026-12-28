@@ -25,6 +25,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from sqlalchemy import Engine
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Field, Session, SQLModel, create_engine, select
 
@@ -762,6 +763,16 @@ def test_an_app_with_no_lease_store_reconciles_exactly_as_before(env: object) ->
     _run(env)
     _run(env)  # ...twice over, with nothing to serialise it
     assert [run.status for run in _runs(env)] == [STATUS_SUCCEEDED, STATUS_SUCCEEDED]
+
+
+def test_without_a_lease_store_a_sync_leaves_a_running_run_alone(env: Engine) -> None:
+    # Nobody can say here whether the other run belongs to a worker that is still busy.
+    with Session(env) as session:
+        seed_row(session, SyncRun(tenant_scope="global", source=_ENTITY, status=STATUS_RUNNING))
+        session.commit()
+    register_sync_source(_FakeSource([_page()]))
+    _run(env)
+    assert sorted(run.status for run in _runs(env)) == [STATUS_RUNNING, STATUS_SUCCEEDED]
 
 
 def test_a_push_holds_the_same_source_lease_as_a_pull(

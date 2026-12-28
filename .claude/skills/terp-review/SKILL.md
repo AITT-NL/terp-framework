@@ -104,8 +104,8 @@ repository holds its own work to the same bar.
 **Downstream names (always Blocking).** Every Terp repository's AGENTS.md forbids
 naming an application built on Terp, its owner or its client.
 - Read every added line, every commit subject and body in the range, the branch
-  name, and a PR's title and description. Look hardest where it gets in: CHANGELOG
-  entries, ADR Context sections, test docstrings and fixtures, a comment quoting a
+  name, and a PR's title and description. Look hardest where it gets in: release
+  notes (`changelog.d/`), ADR Context sections, test docstrings and fixtures, a comment quoting a
   real log line or config.
 - Flag any product, company, client or person; any real-looking host, domain,
   address, container, database or environment-variable prefix; and any "reported
@@ -187,8 +187,8 @@ worktree's code: an editable install quietly tests the original checkout. A
 change with no test surface (a document, a procedure) is proven by demonstrating
 its claims.
 
-**The prose tells the truth.** Commit messages, the PR description, CHANGELOG
-entries, ADRs, docstrings and error messages claim only what the code does. A
+**The prose tells the truth.** Commit messages, the PR description, release
+notes, ADRs, docstrings and error messages claim only what the code does. A
 claim the code does not support is Blocking.
 
 **The repository's own rules.** Walk AGENTS.md section by section and check each
@@ -197,6 +197,11 @@ change, not in a follow-up. Where the change couples this repository to another
 (a pinned release, a spec entry that must land first), check that the other half
 exists and state the order they must land in. A written rule that `main` itself
 does not follow is a Question for the owner, not a Blocking finding.
+
+**The release note.** In terp-framework and terp-runner, a change that a user or a
+host's operator may notice brings a file in `changelog.d/`, as its README says, and
+does not touch `CHANGELOG.md` (terp-framework ADR 0286). What an existing app or a
+host must do goes in an `.upgrade.md` file.
 
 **Scope.** Unrelated reformatting or drive-by edits make a diff unreviewable. A
 guard change bundled with a feature is two changes.

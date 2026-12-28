@@ -460,6 +460,8 @@ describe("the people of the tenant somebody works in", () => {
     openAs("/admin/members", { permissions: MEMBERS }, people);
     await heading("People in North");
     expect(within((await screen.findByText("boss@example.com")).closest("tr")!).getByText("Administrator")).toBeInTheDocument();
+    const headers = within(screen.getByRole("table")).getAllByRole("columnheader");
+    expect(headers.flatMap((header) => within(header).queryAllByRole("button"))).toEqual([]);
     expect(await actionsOf("u4")).toBeInTheDocument();
   });
 

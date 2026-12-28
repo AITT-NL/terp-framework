@@ -315,9 +315,10 @@ function, and is red for every fault on those lines that no test failed on:
   least 10 seconds (ADR 0258).
   The change is the one the business-rule checks read: TERP_RULES_BASE_REF in CI, else the
   merge base with the default branch. A file Git does not track yet is new in full. Only the
-  lines the change writes are judged, so a weak spot it did not write is not its debt. A
-  test is a file where pytest collects tests ([tool.pytest.ini_options] testpaths, `tests`
-  when none is declared); a module anywhere else is judged, whatever it is named.
+  lines the change writes are judged, so a weak spot it did not write is not its debt, nor is
+  an argument that stood in the call before you added yours. A test is a file where pytest
+  collects tests ([tool.pytest.ini_options] testpaths, `tests` when none is declared); a
+  module anywhere else is judged, whatever it is named.
   FIX IT WITH A TEST that tells the two apart -- here, a value equal to the ceiling. If the
   two cannot be told apart they are two spellings of one thing: write the line once
   (`min(value, ceiling)`). Only where neither works may a PERSON mark the line
