@@ -1,6 +1,6 @@
 # 0021 - First-class middleware composition seam in `create_app`
 
-- **Status:** Accepted
+- **Status:** Accepted. Amended on 2026-12-27: a CORS layer is refused at this seam.
 - **Date:** 2026-06-25
 - **Context phase:** Phase 2 (base profile), adversarial-review follow-ups
 - **Relates:** [ADR 0014](0014-adversarial-review-hardening.md) (the adversarial
@@ -48,6 +48,18 @@ The kernel stays tenancy-agnostic: it never imports `TenantMiddleware`; the app
 passes it in. The token → `tenant_from_bearer` → `TenantMiddleware` →
 `TenantScopedService` chain (Decision 11) is unchanged — only its wiring moves
 from arch-exempt test code to the sanctioned root.
+
+**Amended on 2026-12-27: a CORS layer is refused here.** `create_app(middleware=[...])` raises a
+`BootError` for Starlette's `CORSMiddleware` (FastAPI's is the same class) and its subclasses, in
+every environment. Which websites may call the API is declared once, with
+`SecurityConfig(cors=CorsPolicy...)` on the control plane, and the origins of an environment come
+from `BACKEND_CORS_ORIGINS`. A production boot refuses `*` there, and nothing read the options of a
+layer passed here, so an app could let every website in while its checks stayed green. The
+refusals of a late `add_middleware` name that place too. What stays possible: a middleware class
+of the app's own that writes the CORS headers itself, a function that builds the layer, wrapping
+the app that `create_app` returned (`CORSMiddleware(create_app(...), ...)`), and another list put
+in the place of `app.router.routes`. The refusals stop a mistake, not code written to defeat them
+([ADR 0208](0208-a-route-holds-every-timestamp-it-reads-to-its-offset.md)).
 
 ## Consequences
 
