@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 from contextlib import ExitStack
+from contextvars import copy_context
 from dataclasses import dataclass, field
+from functools import partial
 from typing import Any, Callable
 from weakref import WeakKeyDictionary
 
@@ -98,6 +100,10 @@ class _TransactionWrites:
     refusal: str = ""
     refused: Exception | None = None
     rollback: ExitStack = field(default_factory=ExitStack)
+    #: What happens outside the database, as the last step before the commit.
+    effects: list[Callable[[], None]] = field(default_factory=list)
+    #: Makes the database check the constraints that wait for the commit.
+    late_constraints: list[Callable[[], object]] = field(default_factory=list)
     sqlite_listeners: ExitStack = field(default_factory=ExitStack)
 
     def row_changes(self, state: InstanceState) -> list[_Change]:
@@ -168,8 +174,21 @@ class WriteJournal:
             if not journals:
                 del session.info[self]
 
+    # Both run when the transaction ends, which can be after the caller has left its context.
+    # Which tenant is current can decide where the bytes of a file are.
     def on_rollback(self, session: Session, cleanup: Callable[[], None]) -> None:
-        self._journal(session).rollback.callback(cleanup)
+        self._journal(session).rollback.callback(copy_context().run, cleanup)
+
+    def before_commit(self, session: Session, effect: Callable[[], None]) -> None:
+        if session.get_transaction() is None:
+            session.begin()  # A write whose row was in hand has read nothing yet.
+        self._journal(session).effects.append(partial(copy_context().run, effect))
+
+    def holds_writes(self, session: Session) -> bool:
+        """Whether the open transaction has a write that can still be rolled back."""
+        return isinstance(session, Session) and any(
+            journal.changes for journal in session.info.get(self, {}).values()
+        )
 
     def _journal(self, session: Session, tx: SessionTransaction | None = None) -> _TransactionWrites:
         tx = tx or session.get_nested_transaction() or session.get_transaction()

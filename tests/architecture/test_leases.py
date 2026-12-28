@@ -7,7 +7,7 @@ happy path:
   lapses, with a bumped epoch.
 * **The fence** — a holder whose lease lapsed and was re-granted can no longer renew,
   release or forfeit. This is the property expiry alone does not give, and it is what stops
-  a paused worker from writing over its successor.
+  a paused worker from taking the lease back. Its save is ``test_lease_guide``'s subject.
 * **Recovery** — an expired lease's registered reaper runs and the lease is forfeited in
   **one** transaction, so a cycle can neither re-run a completed recovery forever nor lose
   the record that work needs picking up.
@@ -540,22 +540,6 @@ def test_a_rolled_back_write_takes_its_lease_with_it(engine: object, store: Data
         ) is not None
 
 
-def test_skip_locked_is_a_contention_choice_not_a_correctness_one(
-    engine: object, clock: _Clock
-) -> None:
-    """Both scans return the same lapsed set; SKIP LOCKED only changes who waits.
-
-    SQLite cannot parse the clause, so the portable scan is the default and the flag is what
-    a PostgreSQL deployment (or ``terp leases reap``) turns on — never something the
-    capability decides by reaching for the connection.
-    """
-    portable = DatabaseLeaseStore(clock=clock)
-    with Session(engine) as session:  # type: ignore[arg-type]
-        assert portable.acquire(session, _resource(), holder="w1", ttl_seconds=10)
-        clock.advance(11)
-        assert [str(lease.resource) for lease in portable.expired(session)] == ["pipeline:p1"]
-
-
 def test_the_first_acquire_creates_the_record_and_a_raced_insert_loses_cleanly(
     engine: object, clock: _Clock
 ) -> None:
@@ -710,7 +694,7 @@ def test_a_reap_cycle_can_also_purge_free_records(
 
 def test_the_reap_tally_renders_for_an_operator() -> None:
     assert str(ReapResult(scanned=3, recovered=1, released=1, failed=1, purged=2)) == (
-        "scanned=3 recovered=1 released=1 failed=1 purged=2"
+        "scanned=3 recovered=1 released=1 failed=1 purged=2 skipped=0"
     )
 
 
@@ -955,9 +939,25 @@ def test_the_admin_router_shows_what_is_held_what_is_stuck_and_can_reap_it(
         "released": 0,
         "failed": 0,
         "purged": 0,
+        "skipped": 0,
     }
     assert _ticket_status(engine, ticket_id) == "queued"
     assert client.get("/api/v1/leases/expired").json()["total"] == 0
+
+
+def test_the_answer_of_a_reap_counts_a_lease_that_was_left_alone(
+    engine: object, store: DatabaseLeaseStore, clock: _Clock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with Session(engine) as session:  # type: ignore[arg-type]
+        assert store.acquire(session, _resource("busy"), holder="w1", ttl_seconds=10)
+    clock.advance(11)
+    client = _client(engine)
+    configure_leases(store)
+    # What the store answers when a worker has the record locked, because it is saving its work.
+    monkeypatch.setattr(store, "forfeit", lambda session, lease: False)
+    reaped = client.post("/api/v1/leases/reap").json()
+    assert (reaped["scanned"], reaped["skipped"], reaped["failed"]) == (1, 1, 0)
+    assert client.get("/api/v1/leases/expired").json()["total"] == 1
 
 
 def test_reads_work_before_a_store_is_wired_but_reaping_says_what_is_missing(
@@ -1063,11 +1063,10 @@ def test_a_grant_that_moves_under_the_claim_refuses_rather_than_overwrites(
         assert store.acquire(session, _resource(), holder="w2", ttl_seconds=60) is None
 
 
-def test_skip_locked_is_rendered_when_the_deployment_asks_for_it(
+def test_an_app_that_still_passes_skip_locked_gets_the_same_scan(
     engine: object, clock: _Clock
 ) -> None:
-    # SQLite ignores the clause rather than rejecting it, so the same scan is exercised on
-    # the path a PostgreSQL deployment takes.
+    # The option does nothing any more; test_lease_reaper.py shows that the scan locks nothing.
     store = DatabaseLeaseStore(clock=clock, skip_locked=True)
     with Session(engine) as session:  # type: ignore[arg-type]
         assert store.acquire(session, _resource(), holder="w1", ttl_seconds=10)

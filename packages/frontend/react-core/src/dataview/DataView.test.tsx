@@ -7,6 +7,9 @@ import { Stack } from "../layout";
 import { Link } from "../typography";
 import { DataView } from "./DataView";
 import { DataViewPagination } from "./DataViewPagination";
+import { useServerDataView } from "./hooks/useServerDataView";
+import { HttpDataViewRepository } from "./repositories/HttpDataViewRepository";
+import type { HttpDataViewParams } from "./repositories/HttpDataViewRepository";
 import { InMemoryDataViewRepository } from "./repositories/InMemoryDataViewRepository";
 import { InMemoryViewStateRepository } from "./repositories/viewState";
 import { barMaxima } from "./internal";
@@ -569,6 +572,128 @@ describe("DataView column resizing", () => {
     fireEvent.pointerUp(window);
     expect(save).toHaveBeenCalledTimes(1);
     expect(store.load("tickets.list")?.columnSizing.title).toBeGreaterThanOrEqual(60);
+  });
+});
+
+describe("DataView sorting", () => {
+  afterEach(() => window.history.replaceState(null, "", "/"));
+
+  /** A list from a server, with its query in the URL, and every order the server was asked for. */
+  async function openServerList(
+    sort?: false | string[],
+    { at = "/", columns = COLUMNS }: { at?: string; columns?: DataViewColumn<Ticket>[] } = {},
+  ) {
+    window.history.replaceState(null, "", at);
+    const asked: string[][] = [];
+    const repository = new HttpDataViewRepository<Ticket>({
+      getRowId: (t) => t.id,
+      sort,
+      request: ({ sort: order }: HttpDataViewParams) => {
+        asked.push(order);
+        return Promise.resolve({ items: TICKETS, total: TICKETS.length });
+      },
+    });
+    function List() {
+      return <DataView repository={repository} columns={columns} serverQuery={useServerDataView()} />;
+    }
+    render(<List />);
+    await screen.findByText("Broken printer");
+    return asked;
+  }
+  const header = (name: string) => screen.getByRole("columnheader", { name: new RegExp(`^${name}`) });
+  const sortButton = (name: string) => within(header(name)).queryByRole("button");
+
+  it("offers a sort on the columns the server sorts, and on no other", async () => {
+    const asked = await openServerList(["title"]);
+    expect(sortButton("Status")).toBeNull();
+    fireEvent.click(sortButton("Title")!);
+    await waitFor(() => expect(asked.at(-1)).toEqual(["title"]));
+    expect(header("Title")).toHaveAttribute("aria-sort", "ascending");
+  });
+
+  it("offers none where the server does not sort", async () => {
+    await openServerList(false);
+    expect(sortButton("Title")).toBeNull();
+    expect(sortButton("Status")).toBeNull();
+  });
+
+  it("lets the keyboard scroll a wide table that has nothing to press", async () => {
+    const box = () => screen.getByRole("table").parentElement;
+    const repository = inMemoryRepo();
+    const columns = COLUMNS.map((c) => ({ ...c, enableSorting: false }));
+    const list = (props = {}) => <DataView repository={repository} columns={columns} {...props} />;
+    const { rerender } = render(list());
+    await screen.findByText("Broken printer");
+    expect(box()).toHaveAttribute("tabindex", "0");
+    // Actions this person may not use leave nothing to press either.
+    rerender(list({ rowActions: () => [{ label: "Delete", hidden: true }] }));
+    expect(box()).toHaveAttribute("tabindex", "0");
+    // With a control in it the table is reached through that, without a stop of its own.
+    for (const control of [
+      { rowActions: () => [{ label: "Delete" }] },
+      { enableSelection: true },
+      { renderExpanded: () => "More" },
+      { onRowClick: () => undefined, getRowLabel: (t: Ticket) => t.title },
+      { columns: COLUMNS },
+    ]) {
+      rerender(list(control));
+      expect(box()).not.toHaveAttribute("tabindex");
+    }
+  });
+
+  it("neither shows nor sends the part of a link's sort that the server cannot do", async () => {
+    const asked = await openServerList(["title"], { at: "/?sort=-status,title" });
+    expect(header("Status")).not.toHaveAttribute("aria-sort");
+    expect(header("Title")).toHaveAttribute("aria-sort", "ascending");
+    expect(asked).toEqual([["title"]]);
+  });
+
+  it("holds a repository of the app's own to what it says it sorts", async () => {
+    const own: DataViewRepository<Ticket> = {
+      query: () => Promise.resolve({ rows: TICKETS, totalCount: TICKETS.length }),
+      getRowId: (t) => t.id,
+      capabilities: { serverSide: true, search: false, searchScope: false, sort: ["status"] },
+    };
+    render(<DataView repository={own} columns={COLUMNS} />);
+    await screen.findByText("Broken printer");
+    expect(sortButton("Title")).toBeNull();
+    expect(sortButton("Status")).not.toBeNull();
+  });
+
+  it("lets a column turn its own header off, also where the server sorts it", async () => {
+    await openServerList(["title", "status"], {
+      columns: COLUMNS.map((c) => (c.id === "status" ? { ...c, enableSorting: false } : c)),
+    });
+    expect(sortButton("Title")).not.toBeNull();
+    expect(sortButton("Status")).toBeNull();
+  });
+
+  it("leaves a list that says nothing as it was, with an order the app chose itself", async () => {
+    const asked = await openServerList(undefined, {
+      at: "/?sort=-status",
+      columns: COLUMNS.map((c) => (c.id === "status" ? { ...c, enableSorting: false } : c)),
+    });
+    expect(asked).toEqual([["-status"]]);
+    fireEvent.click(sortButton("Title")!);
+    await waitFor(() => expect(asked.at(-1)).toEqual(["title"]));
+  });
+
+  it("forgets a saved sort on a column whose header no longer offers one", async () => {
+    const saved = new InMemoryViewStateRepository();
+    const list = (columns: DataViewColumn<Ticket>[]) => (
+      <DataView viewId="tickets" viewStateRepository={saved} repository={inMemoryRepo()} columns={columns} />
+    );
+    const titles = () => screen.getAllByRole("row").slice(1).map((row) => row.firstChild?.textContent);
+    const { unmount } = render(list(COLUMNS));
+    await screen.findByText("Broken printer");
+    fireEvent.click(sortButton("Title")!);
+    await waitFor(() => expect(titles()[1]).toBe("New laptop"));
+    unmount();
+
+    render(list(COLUMNS.map((c) => (c.id === "title" ? { ...c, enableSorting: false } : c))));
+    await screen.findByText("Broken printer");
+    expect(titles()[1]).toBe("VPN access");
+    expect(header("Title")).not.toHaveAttribute("aria-sort");
   });
 });
 

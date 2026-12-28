@@ -41,6 +41,12 @@ export interface HttpDataViewRepositoryOptions<T> {
   /** Whether the backend supports the broadened search scope (default false). */
   searchScope?: boolean;
   /**
+   * What the backend sorts: `false` when `request` does not pass `sort` on, or the ids of the
+   * columns the endpoint can sort. Only those headers are sort buttons. Say one of the two for
+   * every list: left out, every header is a button, also where pressing it moves no row.
+   */
+  sort?: false | readonly string[];
+  /**
    * The largest `limit` ever sent (default 200 — Terp's `PAGINATION_MAX_LIMIT`
    * default, which the backend enforces with a 422). An embedded DataView asks its
    * repository for "everything"; against a server-side source that request is
@@ -57,11 +63,13 @@ export interface HttpDataViewRepositoryOptions<T> {
  *
  * @example
  * ```ts
- * const repo = new HttpDataViewRepository<NoteRead>({
- *   getRowId: (n) => n.id,
- *   request: async ({ skip, limit }, signal) => {
- *     const page = unwrap(await client.GET("/api/v1/notes/", {
- *       params: { query: { skip, limit } }, signal,
+ * const repo = new HttpDataViewRepository<InvoiceRead>({
+ *   getRowId: (i) => i.id,
+ *   search: false, // this endpoint has no search ...
+ *   sort: ["due_on"], // ... and sorts one column; `false` where it sorts none
+ *   request: async ({ skip, limit, sort }, signal) => {
+ *     const page = unwrap(await client.GET("/api/v1/invoices/", {
+ *       params: { query: { skip, limit, sort } }, signal,
  *     }));
  *     return { items: page.items, total: page.total };
  *   },
@@ -79,6 +87,7 @@ export class HttpDataViewRepository<T> implements DataViewRepository<T> {
       serverSide: true,
       search: options.search ?? true,
       searchScope: options.searchScope ?? false,
+      sort: options.sort,
     };
   }
 

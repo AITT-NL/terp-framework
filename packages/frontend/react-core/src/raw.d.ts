@@ -26,7 +26,7 @@ interface ImportMeta {
   /**
    * The build-mode flag, `false` in a production build.
    *
-   * Written out verbatim at its one call site rather than read through a helper or a cast: a
+   * Written out verbatim at each call site rather than read through a helper or a cast: a
    * bundler folds the expression `import.meta.env.DEV` TEXTUALLY, so anything else leaves the
    * branch — and the module behind it — in a production bundle.
    */

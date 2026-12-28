@@ -25,12 +25,13 @@ A reconcile also takes a **lease on its source** for as long as it runs
 to leave open. Two reconciles of one source no longer overlap — the second is refused with
 :class:`~terp.core.LeaseHeldError` and retries on its next tick, instead of opening a
 competing run against the same external system. And a job that dies mid-loop no longer
-leaves ``running`` forever: its lease lapses, the registered reaper closes the abandoned run
-``failed`` with the reason on the row, and the source becomes retryable — where previously
-the only cleanup was a hand-written ``UPDATE``. The lease is renewed from inside the record
-loop and fails closed if it was taken over, so a worker that stalled past its expiry stops
-rather than finishing over its successor. An app that wired no lease store reconciles exactly
-as before (``leases`` is a capability it opts into), so nothing here is a migration.
+leaves ``running`` forever: its lease lapses, the registered reaper or the next sync of that
+source closes the abandoned run ``failed`` with the reason on the row, and the source becomes
+retryable — where previously the only cleanup was a hand-written ``UPDATE``. The lease is
+renewed from inside the record loop and fails closed if it was taken over, so a worker that
+stalled past its expiry stops rather than finishing over its successor. An app that wired no
+lease store reconciles exactly as before (``leases`` is a capability it opts into), so nothing
+here is a migration.
 """
 
 from __future__ import annotations
@@ -152,7 +153,12 @@ class _SyncRunService(BaseService[SyncRun, SyncRunDraft, SyncRunUpdate]):
                         pass
 
         if not defer_after_job_transaction(session, journal):
-            self.update(session, opened.id, outcome)
+            try:
+                self.update(session, opened.id, outcome)
+            except StaleDataError:
+                # A reaper or the next sync closed this run already. Its verdict stays, and
+                # the caller is told why this sync stopped, not that a row was changed.
+                pass
 
 
 _runs = _SyncRunService()
@@ -213,6 +219,8 @@ class SyncService(BaseService[SyncMapping, SyncMappingDraft, SyncMappingUpdate])
         guard: SourceLeaseGuard | None,
     ) -> SyncRun:
         """The reconcile itself, with the source's lease already held."""
+        if guard is not None:
+            guard.close_abandoned_runs()
         resume = self._resume_cursor(session, source.entity_type, tenant_scope)
         run = _runs.open(
             session,
@@ -313,6 +321,8 @@ class SyncService(BaseService[SyncMapping, SyncMappingDraft, SyncMappingUpdate])
         guard: SourceLeaseGuard | None,
     ) -> SyncRun:
         """The push itself, with the source's lease already held."""
+        if guard is not None:
+            guard.close_abandoned_runs()
         run = _runs.open(
             session,
             tenant_scope=tenant_scope,

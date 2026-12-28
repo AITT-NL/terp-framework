@@ -230,6 +230,12 @@ export interface TerpStrings {
   auditActionDisclosed: string;
   /** Default {@link ErrorState} title. */
   errorTitle: string;
+  /** What stands in the place of a screen that failed, with {@link TerpStrings.pageFailedDescription}. */
+  pageFailedTitle: string;
+  /** What the person can do about it. */
+  pageFailedDescription: string;
+  /** The button that loads the page again there. */
+  reloadPage: string;
   /** Title shown by `RequireAuth` when the backend did not answer the boot check. */
   backendUnreachableTitle: string;
   /** Explanation shown with {@link TerpStrings.backendUnreachableTitle}. */
@@ -696,6 +702,10 @@ export const DEFAULT_STRINGS: TerpStrings = {
   auditActionDeleted: "Deleted",
   auditActionDisclosed: "Viewed",
   errorTitle: "Something went wrong.",
+  pageFailedTitle: "This page could not be shown.",
+  pageFailedDescription:
+    "Reload the page to try again. If this keeps happening, ask an administrator for help.",
+  reloadPage: "Reload the page",
   backendUnreachableTitle: "The application cannot reach its server.",
   backendUnreachableDescription:
     "No answer came back from the API. It may still be starting, or stopped. "

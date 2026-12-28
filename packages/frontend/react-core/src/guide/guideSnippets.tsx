@@ -13,8 +13,10 @@ import { defineModuleManifest } from "@terpjs/contract";
 import { Authorized, useCan } from "../Authorized";
 import { Link } from "../typography";
 import { Button } from "../ui/Button";
-import { DataView, InMemoryDataViewRepository } from "../dataview";
+import { DataView, HttpDataViewRepository, InMemoryDataViewRepository } from "../dataview";
 import type { DataViewColumn } from "../dataview";
+import { useTerpClient } from "../TerpProvider";
+import { unwrap } from "../unwrap";
 
 interface Row {
   id: string;
@@ -43,6 +45,46 @@ export function GuideDataViewSnippet({ rows }: { rows: Row[] }) {
     <DataView repository={repo} columns={columns} viewId="notes.list" />
     // terp-guide-snippet-end
   );
+}
+
+interface InvoiceRead {
+  id: string;
+  due_on: string;
+}
+
+/** What an app's generated schema says of its invoices list. */
+interface InvoicePaths {
+  "/api/v1/invoices/": {
+    get: {
+      parameters: { query?: { skip?: number; limit?: number; sort?: string[] } };
+      responses: { 200: { content: { "application/json": { items: InvoiceRead[]; total: number } } } };
+    };
+  };
+}
+
+export function GuideServerDataViewSnippet() {
+  const client = useTerpClient<InvoicePaths>();
+  // terp-guide-snippet: dataview
+  const repo = useMemo(
+    () =>
+      new HttpDataViewRepository<InvoiceRead>({
+        getRowId: (i) => i.id,
+        search: false, // the endpoint has no search: no search box
+        sort: ["due_on"], // the columns it sorts; false when it sorts none
+        request: async ({ skip, limit, sort }, signal) => {
+          const page = unwrap(
+            await client.GET("/api/v1/invoices/", {
+              params: { query: { skip, limit, sort } },
+              signal,
+            }),
+          );
+          return { items: page.items, total: page.total };
+        },
+      }),
+    [client],
+  );
+  // terp-guide-snippet-end
+  return <DataView repository={repo} columns={[{ id: "due_on", header: "Due", accessor: (i) => i.due_on }]} />;
 }
 
 export const guideManifest = defineModuleManifest({

@@ -13,6 +13,7 @@ import type { CSSProperties } from "react";
 import type { Theme } from "@terpjs/react-core";
 
 import { ReferenceReview } from "./ReferenceReview";
+import { RoutedApp } from "./RoutedApp";
 import { looks, lookSheet } from "./referenceLooks";
 import { ALL_SPECIMENS, SPECIMEN_GROUPS } from "./specimens";
 import { BASE_THEME, THEMES } from "./themes";
@@ -209,6 +210,7 @@ function ViewportNotice({ id, width, height }: { id: string; width: number; heig
 }
 
 function Workbench() {
+  if (params.has("app")) return <RoutedApp />;
   const review = params.get("review");
   if (review !== null) return <ReferenceReview id={review} look={look} theme={theme} />;
   if (params.has("questions")) return <Questions />;

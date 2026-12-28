@@ -25,6 +25,8 @@ The security declaration (SecurityConfig, refused at production boot)
   is composed (ADR 0210). An environment that names none serves no cross-origin access; an
   entry that is not an origin (a path, a trailing slash, '*') refuses the boot. Without
   that declaration the variable opens nothing, and a boot that finds it set says so.
+  This is the only place for CORS: create_app(middleware=[...]) refuses a CORSMiddleware
+  layer in every environment, because these checks would never read its origins.
   `terp verify --only production-readiness` asks these before you ship, so the refusal
   arrives in the gate rather than at the deploy.
 - rate_limit is counted for one client ADDRESS, and everybody in an office has the same one:

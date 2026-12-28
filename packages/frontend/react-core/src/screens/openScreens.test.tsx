@@ -485,6 +485,13 @@ describe("what is wrong whoever opens the screen is red", () => {
     ]);
   });
 
+  it("a screen that throws, by its own error and not by the page that stands in its place", async () => {
+    const Breaks = () => { throw new TypeError("The order has no lines."); };
+    const found = await open({ "/": Home, "/breaks": Breaks });
+    expect(only(found)).toMatchObject({ what: "it throws TypeError: The order has no lines.", on: ["/breaks (View1)"] });
+    expect(found.threw).toBe(true);
+  });
+
   it("a screen that failed, without what its row and its tabs lead to", async () => {
     const Breaks = () => { throw new Error("The tab breaks."); };
     const Failed = () => (
@@ -536,6 +543,14 @@ describe("what is wrong whoever opens the screen is red", () => {
       expect.stringMatching(/^it throws Error: Terp routed view "View1" must render a react-core page archetype/),
       "it does not stop asking: 100 requests and more",
     ]);
+  }, 60_000);
+
+  it("a screen that shows no page, also where the router does not refuse it", async () => {
+    const { STUCK } = await part<typeof OpenScreens>("openScreens.ts");
+    vi.stubEnv("DEV", false);
+    const found = await open({ "/": Home, "/bare": () => <p>No page</p> }, { given: { patience: STUCK } });
+    vi.unstubAllEnvs();
+    expect(only(found)).toMatchObject({ what: "it shows no page", on: ["/bare (View1)"] });
   }, 60_000);
 
   it("what breaks outside every boundary, in an app that starts React by its default export", async () => {

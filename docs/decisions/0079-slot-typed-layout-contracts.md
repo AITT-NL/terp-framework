@@ -19,6 +19,11 @@ frame, an archetype's body is free-form. Two apps built from the same primitives
 still diverge in look, feel, and structure, and an agent building a screen gets no
 guidance beyond "use react-core components".
 
+> **Changed on 2026-12-27.** The `pageMarker` check now refuses an unframed view in development, and
+> `terp verify --profile full` is red on it. A production build shows the view as it is
+> ([ADR 0059](0059-strict-frontend-boundary-and-escape-hatch-budget.md), its amendment). The checks of
+> the layout contract below are unchanged: they refuse in every build.
+
 The requested next ratchet: let an app opt into a named **layout**, with only specific
 components allowed in specific slots (only cards in a hub grid, only data collections in
 an overview body, …), enforced strictly — so the enforcement failures *tell a coding

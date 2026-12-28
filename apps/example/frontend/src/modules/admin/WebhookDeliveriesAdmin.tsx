@@ -76,6 +76,7 @@ export function WebhookDeliveriesAdmin() {
       new HttpDataViewRepository<DeliveryRead>({
         getRowId: (d) => d.id,
         search: false,
+        sort: false,
         request: async ({ skip, limit }, signal) => {
           const page = unwrap(
             await client.GET("/api/v1/webhooks/deliveries", {
