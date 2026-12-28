@@ -9,8 +9,10 @@ from __future__ import annotations
 
 import json
 import pathlib
+import re
 import subprocess
 import sys
+from typing import Any
 
 import pytest
 
@@ -26,6 +28,7 @@ from terp.cli.diff_mutation import (
     touched_functions,
     workspace,
 )
+from terp.cli.diff_mutation_lines import altered_lines
 
 EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 
@@ -520,11 +523,13 @@ def _record(where: pathlib.Path, codes: dict[int, int | None], *, until: dict[in
 
 
 def test_judge_reads_every_mutant_on_a_changed_line(tmp_path: pathlib.Path) -> None:
-    """A mutant the run never named is judged too: a missing verdict is not a pass. So is one that
-    starts above the changed line and spans it."""
-    _record(tmp_path, {2: 1, 3: 0, 4: 5, 5: 33, 6: None, 7: 34, 8: 99, 11: 0, 14: 0}, until={11: 12, 14: 15})
-    judged, unmutated, findings, _unfinished = judge(tmp_path, {"app/calc.py": {2, 3, 4, 5, 6, 7, 8, 9, 12}})
-    assert (judged, unmutated) == (8, 1)
+    """A mutant the run never named is judged too: a missing verdict is not a pass. mutmut's own
+    place stands for one whose altered lines nobody read (11), and only then (14)."""
+    _record(tmp_path, {2: 1, 3: 0, 4: 5, 5: 33, 6: None, 7: 34, 8: 99, 11: 0, 14: 0}, until={11: 12, 14: 16})
+    judged, unmutated, findings, _unfinished = judge(
+        tmp_path, {"app/calc.py": {2, 3, 4, 5, 6, 7, 8, 9, 12, 16}}, {"app.calc.x_f__mutmut_14": (14, 14)}
+    )
+    assert (judged, unmutated) == (8, 2)
     assert [(line, status) for _path, line, _key, status in findings] == [
         (3, "survived every test that runs it"),
         (4, "no test runs it"),
@@ -532,18 +537,18 @@ def test_judge_reads_every_mutant_on_a_changed_line(tmp_path: pathlib.Path) -> N
         (6, "was not run"),
         (7, "was skipped"),
         (8, "ended with exit code 99"),
-        (11, "survived every test that runs it"),
+        (12, "survived every test that runs it"),
     ]
     assert findings[0][:3] == ("app/calc.py", 3, "app.calc.x_f__mutmut_3")
     (tmp_path / "mutants" / "app" / "calc.py.meta").write_text("{}", encoding="utf-8")
     with pytest.raises(MutationError, match="mutmut left no readable record of app/calc.py's mutants"):
-        judge(tmp_path, {"app/calc.py": {2}})
+        judge(tmp_path, {"app/calc.py": {2}}, {})
 
 
 def test_a_mutant_a_test_failed_on_crashed_or_never_ends_is_caught(tmp_path: pathlib.Path) -> None:
     """-27 is SIGPROF, which ends a test that used far more processor time than it ever took."""
     _record(tmp_path, {1: 1, 2: 3, 3: -11, 4: -27})
-    judged, _unmutated, findings, unfinished = judge(tmp_path, {"app/calc.py": {1, 2, 3, 4}})
+    judged, _unmutated, findings, unfinished = judge(tmp_path, {"app/calc.py": {1, 2, 3, 4}}, {})
     assert (judged, findings, list(unfinished)) == (4, [], [])
 
 
@@ -551,7 +556,7 @@ def test_a_mutant_a_test_failed_on_crashed_or_never_ends_is_caught(tmp_path: pat
 def test_a_mutant_the_machine_stopped_has_no_verdict(tmp_path: pathlib.Path, code: int) -> None:
     """The clock ran out, or the system ended the process for its memory: neither is a test's doing."""
     _record(tmp_path, {1: 1, 2: code, 3: 0})
-    judged, _unmutated, findings, unfinished = judge(tmp_path, {"app/calc.py": {1, 2, 3}})
+    judged, _unmutated, findings, unfinished = judge(tmp_path, {"app/calc.py": {1, 2, 3}}, {})
     assert judged == 3
     assert [line for _path, line, _key, _status in findings] == [3]
     assert unfinished == [("app/calc.py", 2)]
@@ -715,8 +720,156 @@ def test_a_mutant_that_starts_above_the_changed_line_is_asked_about(tmp_path: pa
     assert changed_lines(root, change_base(root), ["app"]) == {"app/calc.py": {12}}
     code, report, _extra = run_diff_mutation(root)
     assert code == 1, report
-    assert "app/calc.py:11: app.calc.x_over__mutmut_1 survived every test that runs it" in report
+    assert "app/calc.py:12: app.calc.x_over__mutmut_1 survived every test that runs it" in report
     assert runs.codes["app.calc.x_over__mutmut_1"] == 0
+
+
+#: Three of the arguments have no test. A change that adds a fourth did not write them.
+CALLED = """
+
+def note(text, *, loud, deep, times=1):
+    return dict(
+        text=text,
+        loud=loud,
+        # How low the voice goes.
+        deep=deep,
+    )
+"""
+
+
+def test_an_argument_added_to_a_call_does_not_answer_for_the_ones_beside_it(
+    tmp_path: pathlib.Path, runs: _Runs
+) -> None:
+    """mutmut gives the whole call as the place of every argument it leaves out or empties, and an
+    app that adds one line to ``create_app(...)`` in ``app/main.py`` did not write the others."""
+    root = _project(tmp_path, {
+        "app/calc.py": CALC + CALLED,
+        "tests/test_note.py": (
+            "from app.calc import note\n\n\ndef test_note():\n"
+            "    assert note('a', loud=True, deep=False, times=3).get('times', 3) == 3\n"
+        ),
+    })
+    _write(root, {"app/calc.py": CALC + CALLED.replace("        deep=deep,\n", "        deep=deep,\n        times=times,\n")})
+    assert changed_lines(root, change_base(root), ["app"]) == {"app/calc.py": {15}}
+    code, report, _extra = run_diff_mutation(root)
+    assert code == 1, report
+    # Emptied, renamed or left out: the three ways to spoil the one line the change wrote.
+    assert len(runs.ended()) == 3, runs.codes
+    assert {place.split(":")[1] for place in re.findall(r"app/calc\.py:\d+(?=: app)", report)} == {"15"}
+    assert "loud" not in "".join(line for line in report.splitlines() if line.strip().startswith("-"))
+
+
+#: Every shape a mutant's place is read from: comments and a blank line above the function, a
+#: method beside one of the same text, one line, type parameters, equal arguments, a removed case,
+#: an operator after a line break.
+PLACED = """\
+# Above.
+
+def plain(a, b):
+    return dict(
+        one=a,
+        # Between.
+        two=b,
+    )
+
+
+class First:
+    @staticmethod
+    def same(a):
+        return max(
+            a,
+            0,
+        )
+
+
+class Second:
+    @staticmethod
+    # Not x_same.
+    def same(a):
+        return max(
+            a,
+            0,
+        )
+
+    def short(self, a): return a + 1
+
+
+def generic[T](
+    a: T,
+    b: int = 3,
+):
+    return [
+        a,
+        b,
+    ]
+
+
+def twice(a):
+    return max(
+        a,
+        a,
+        0,
+    )
+
+
+def chosen(a):
+    match a:
+        case 1:
+            return "one"
+        case 2:
+            return "two"
+
+
+def held(a):
+    return (
+        a
+        in (1, 2)
+    )
+"""
+
+
+def _altered(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, source: str) -> tuple[Any, dict[str, tuple[int, int]]]:
+    from mutmut import configuration
+    from mutmut.mutation.file_mutation import mutate_file_contents
+
+    _write(tmp_path, {"pyproject.toml": '[tool.mutmut]\nsource_paths = ["app"]\n', "app/__init__.py": ""})
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(configuration, "_config", None)
+    made = mutate_file_contents("app/placed.py", source)
+    return made, altered_lines(source, made)
+
+
+@pytest.mark.parametrize("end", ["\n", ""])
+def test_a_mutant_s_place_is_the_lines_it_alters(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, end: str
+) -> None:
+    source = PLACED.removesuffix("\n") + end
+    made, altered = _altered(tmp_path, monkeypatch, source)
+    assert set(altered) == set(made.source_span_by_mutant_name)
+    places: dict[str, set[tuple[int, int]]] = {}
+    for name, lines in altered.items():
+        places.setdefault(name.partition("__mutmut_")[0], set()).add(lines)
+        span = made.source_span_by_mutant_name[name]
+        assert span.start_line <= lines[0] <= lines[1] <= span.end_line, name
+    # An argument left out takes the comment below it along, and the last one moves the bracket.
+    assert places["x_plain"] == {(5, 5), (7, 7), (5, 6), (7, 8)}
+    assert places["xǁFirstǁsame"] == {(15, 15), (16, 16), (16, 17)}
+    assert places["xǁSecondǁsame"] == {(25, 25), (26, 26), (26, 27)}
+    assert places["xǁSecondǁshort"] == {(29, 29)}
+    assert places["x_generic"] == {(34, 34)}
+    # Which of two equal lines is gone cannot be told, so both are asked about.
+    assert places["x_twice"] == {(44, 44), (45, 45), (44, 45), (46, 46), (46, 47)}
+    assert places["x_chosen"] >= {(52, 53), (54, 55)}
+    assert places["x_held"] == {(61, 61)}
+
+
+def test_a_mutant_whose_place_cannot_be_read_keeps_mutmut_s_own(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It asks about more lines then, and never about fewer."""
+    made, _altered_lines = _altered(tmp_path, monkeypatch, PLACED)
+    moved = altered_lines(PLACED.replace("    ", "  "), made)
+    assert moved["x_plain__mutmut_1"] == (4, 8)
 
 
 #: Of its two mutants, ``>=`` and the number moved by one, the test below notices neither.

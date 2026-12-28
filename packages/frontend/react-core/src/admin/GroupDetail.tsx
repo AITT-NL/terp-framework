@@ -168,6 +168,7 @@ function Detail({ groupId }: { groupId: string }) {
       new HttpDataViewRepository<GroupMemberRead>({
         getRowId: (m) => m.id,
         search: false,
+        sort: false,
         request: async ({ skip, limit }, signal) => {
           const page = unwrap(
             await client.GET("/api/v1/groups/{group_id}/members", {
@@ -186,6 +187,7 @@ function Detail({ groupId }: { groupId: string }) {
       new HttpDataViewRepository<GrantRead>({
         getRowId: (g) => g.id,
         search: false,
+        sort: false,
         request: async ({ skip, limit }, signal) => {
           const page = unwrap(
             await client.GET("/api/v1/access/grants", {

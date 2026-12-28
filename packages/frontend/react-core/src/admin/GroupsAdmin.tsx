@@ -71,6 +71,7 @@ export function GroupsAdmin() {
       new HttpDataViewRepository<GroupRead>({
         getRowId: (g) => g.id,
         search: false,
+        sort: false,
         request: async ({ skip, limit }, signal) => {
           const page = unwrap(
             await client.GET("/api/v1/groups/", {

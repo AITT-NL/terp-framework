@@ -43,7 +43,7 @@ never been told.
 
 Four places it actually gets in, so check them before you commit:
 
-1. **CHANGELOG entries** — the narrative intro that explains who hit the problem.
+1. **Release notes** (`changelog.d/`) — the narrative intro that explains who hit the problem.
 2. **ADR Context sections** — the same, one paragraph longer.
 3. **Commit subjects and bodies** — no file scan will ever catch these.
 4. **Test docstrings** — where a real-world example gets quoted verbatim.
@@ -105,8 +105,11 @@ a guard to make a change pass:
    rule refuses it). Take a lease on `LeaseResource.for_row(row)` — or on a
    `(kind, key)` mutex for something that is not a row — and register a reaper for
    its kind, so an expiry actually puts the abandoned row back instead of needing a
-   hand-written `UPDATE`. The hand-rolled version has no epoch **fence**, so a worker
-   paused past its expiry finishes over the successor that took its work. Wire
+   hand-written `UPDATE`. The hand-rolled version has no epoch **fence** to check a
+   paused worker against. That fence protects the lease, not your rows, and a heartbeat
+   does not protect the last save: call `renew_lease` in the `write_transaction` that
+   saves, and raise `LeaseLostError` when it returns `None`. A job whose handler takes the
+   lease itself and saves on `ctx.session` is safe without that. Wire
    `create_app(lease_store=DatabaseLeaseStore())`: this seam has **no** in-process
    default on purpose. Detail: `terp guide leases`.
 
@@ -368,6 +371,16 @@ pins, `SPEC_VERSION`, `SPEC_RELEASE`; `docs/RELEASING.md` lists them). The contr
 runs standalone (`cd packages/spec && python -m pytest`). A platform release refuses a pinned
 contracts release that is not yet on PyPI and npm. `test_repo_split_readiness` fails the build
 on any of it, and on a path into `studio/`.
+
+## Release notes
+
+A change that a user of Terp may notice brings its note as a file of its own,
+`changelog.d/<short-name>.<type>.md`, with one of the types `security`, `added`, `changed`,
+`deprecated`, `removed`, `fixed` and `upgrade`. [changelog.d/README.md](changelog.d/README.md) says
+what goes in it. Never write in `CHANGELOG.md` or its two copies: a release fills them
+([ADR 0286](docs/decisions/0286-each-change-brings-its-release-note-as-a-file.md)), and the gate
+refuses an `## Unreleased` section. The contracts in `packages/spec` keep a changelog of their
+own, which you do edit.
 
 ## Run the gate
 

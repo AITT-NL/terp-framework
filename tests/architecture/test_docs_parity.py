@@ -72,6 +72,12 @@ def _doc_surfaces() -> dict[str, str]:
         "template/AGENTS.md": _TEMPLATE_AGENTS_MD.read_text(encoding="utf-8"),
         "template/project/AGENTS.md.jinja": _DELIVERED_AGENTS_MD.read_text(encoding="utf-8"),
         "terp guide": _full_guide_text(),
+        # A note becomes part of `terp guide changelog` at the next release (ADR 0286). Read
+        # here, a wrong claim fails in the pull request that makes it and not at the release.
+        "changelog.d": "\n".join(
+            path.read_text(encoding="utf-8")
+            for path in sorted((_REPO_ROOT / "changelog.d").glob("*.md"))
+        ),
     }
 
 
@@ -560,7 +566,8 @@ def test_no_agent_surface_invents_a_capability() -> None:
             match.group(1).replace("-", "_")
             for match in re.finditer(r"terp-cap-([a-z][a-z-]*)", text)
         }
-        known = shipped | (_RETIRED_CAPABILITIES if label == "terp guide changelog" else set())
+        is_history = label in {"terp guide changelog", "changelog.d"}
+        known = shipped | (_RETIRED_CAPABILITIES if is_history else set())
         ghosts = sorted(named - known)
         assert not ghosts, f"{label} names capabilities that do not exist: {ghosts}"
 

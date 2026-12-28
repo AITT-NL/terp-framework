@@ -38,6 +38,8 @@ export interface UseDataViewStateOptions<T> {
   viewStateRepository?: ViewStateRepository;
   /** Server-side views keep sorting/filters/search out of the persisted state. */
   serverSide: boolean;
+  /** The repository's `capabilities.sort`: the columns it can sort, or `false` for none. */
+  sort?: false | readonly string[];
   initialPageSize: number;
   /** Present for server-side views driven by {@link useServerDataView}. */
   controlledQuery?: DataViewControlledQuery;
@@ -86,6 +88,11 @@ function orderColumns<T>(columns: DataViewColumn<T>[], order: string[]): DataVie
   return ordered;
 }
 
+/** Whether data that sorts what *sort* says can be put in order by this column. */
+function canSort(sort: false | readonly string[] | undefined, columnId: string): boolean {
+  return sort === undefined || (sort !== false && sort.includes(columnId));
+}
+
 /**
  * The headless state engine behind {@link DataView}: view preferences (column
  * visibility / order / sizing) always live here and persist through the
@@ -95,12 +102,23 @@ function orderColumns<T>(columns: DataViewColumn<T>[], order: string[]): DataVie
  */
 export function useDataViewState<T>({
   viewId,
-  columns,
+  columns: declaredColumns,
   viewStateRepository,
   serverSide,
+  sort,
   initialPageSize,
   controlledQuery,
 }: UseDataViewStateOptions<T>): UseDataViewStateResult<T> {
+  const columns = useMemo(
+    () =>
+      sort === undefined
+        ? declaredColumns
+        : declaredColumns.map((column) =>
+            canSort(sort, column.id) ? column : { ...column, enableSorting: false },
+          ),
+    [declaredColumns, sort],
+  );
+
   // Load persisted state exactly once (lazy initializer); corrupt data already fell
   // back to `undefined` inside the repository.
   const [persisted] = useState<DataViewState | undefined>(() =>
@@ -128,7 +146,20 @@ export function useDataViewState<T>({
     persisted?.columnSizing ?? {},
   );
 
-  const sorting = controlledQuery?.sorting ?? ownSorting;
+  // A link or a saved view can hold a sort that is not possible, or no longer. The repository's
+  // word goes for both. A header that is off goes for a saved view only, where nobody could undo
+  // the sort; an app that steers the query may put a list in order without a header for it.
+  const controlledSorting = controlledQuery?.sorting;
+  const sorting = useMemo(
+    () =>
+      (controlledSorting ?? ownSorting).filter(
+        ({ id }) =>
+          canSort(sort, id) &&
+          (controlledSorting !== undefined ||
+            declaredColumns.find((column) => column.id === id)?.enableSorting !== false),
+      ),
+    [controlledSorting, ownSorting, sort, declaredColumns],
+  );
   const filters = controlledQuery?.filters ?? ownFilters;
   const search = controlledQuery?.search ?? ownSearch;
   const pagination = controlledQuery?.pagination ?? ownPagination;

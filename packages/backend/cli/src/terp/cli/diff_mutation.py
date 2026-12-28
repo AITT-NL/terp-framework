@@ -8,12 +8,11 @@ change did not write is not its debt.
 
 How it runs. The check copies the working tree (tracked files and untracked files Git does not
 ignore) into a scratch directory, writes the one mutmut configuration Terp uses into the copy's
-``pyproject.toml``, asks mutmut which mutants it makes and which lines each one changes, and
-runs ``mutmut run`` there with the venv's interpreter, naming only the mutants that touch a
+``pyproject.toml``, asks mutmut which mutants it makes, reads which lines each one alters, and
+runs ``mutmut run`` there with the venv's interpreter, naming only the mutants that alter a
 changed line, on no more workers than CPUs this process may use. mutmut selects, for each
-mutant, the tests that run its function. Then the check reads mutmut's record of each mutant,
-the source span it changes and its result, and judges every mutant whose span touches a changed
-line:
+mutant, the tests that run its function. Then the check reads mutmut's record of each mutant
+and its result, and judges every mutant that alters a changed line:
 
 - killed by a test, crashed the test process, or never ends: detected. Never ends is judged on
   the processor time its test uses, which a busy machine does not change
@@ -109,17 +108,19 @@ _CLOCK_S = 10.0
 #: The mutants not asked about: the ones that only change the wording of a text.
 _TEXTS = ("string.wrap", "string.lower", "string.upper")
 
-#: Run in the copy: each mutant mutmut makes of the named files, with the lines it changes, read
+#: Run in the copy: each mutant mutmut makes of the named files, with the lines it alters, read
 #: with the configuration the run itself uses, so both number the mutants alike.
 _LIST = """\
 import json, pathlib, sys
 from mutmut.mutation.file_mutation import mutate_file_contents
 from mutmut.utils.format_utils import get_mutant_name
+from terp.cli.diff_mutation_lines import altered_lines
 made = {}
 for name in sys.argv[1:]:
     path = pathlib.Path(name)
-    spans = mutate_file_contents(name, path.read_text(encoding="utf-8")).source_span_by_mutant_name
-    made[name] = {get_mutant_name(path, key): [span.start_line, span.end_line] for key, span in spans.items()}
+    source = path.read_text(encoding="utf-8")
+    lines = altered_lines(source, mutate_file_contents(name, source))
+    made[name] = {get_mutant_name(path, key): altered for key, altered in lines.items()}
 print(json.dumps(made))
 """
 
@@ -219,9 +220,11 @@ def _mutmut(where: pathlib.Path, *args: str, source_root: pathlib.Path | None = 
     return _python(where, "-m", "mutmut", *args, env=env)
 
 
-def _listed(where: pathlib.Path, changed: Mapping[str, set[int]]) -> tuple[list[str], int, set[str]]:
-    """What to name to mutmut so that it runs the mutants that touch a changed line and no
-    other, how many those are, and every function it makes a mutant of in the changed files.
+def _listed(
+    where: pathlib.Path, changed: Mapping[str, set[int]]
+) -> tuple[list[str], int, dict[str, tuple[int, int]]]:
+    """What to name to mutmut so that it runs the mutants that alter a changed line and no
+    other, how many those are, and the first and last line each mutant of the changed files alters.
 
     A function whose every mutant is asked about is named once, with a pattern: a new app's
     mutants, each by its own name, do not fit on a command line.
@@ -233,8 +236,10 @@ def _listed(where: pathlib.Path, changed: Mapping[str, set[int]]) -> tuple[list[
         )
     asked: dict[str, list[str]] = {}
     left: set[str] = set()
-    for path, spans in json.loads(ran.stdout).items():
-        for key, (first, last) in spans.items():
+    altered: dict[str, tuple[int, int]] = {}
+    for path, lines in json.loads(ran.stdout).items():
+        for key, (first, last) in lines.items():
+            altered[key] = (first, last)
             function = key.partition("__mutmut_")[0]
             keys = asked.setdefault(function, [])
             if changed[path].isdisjoint(range(first, last + 1)):
@@ -246,7 +251,7 @@ def _listed(where: pathlib.Path, changed: Mapping[str, set[int]]) -> tuple[list[
         for function, keys in asked.items()
         for name in (keys if function in left else [f"{function}__mutmut_*"])
     ]
-    return sorted(names), sum(map(len, asked.values())), set(asked)
+    return sorted(names), sum(map(len, asked.values())), altered
 
 
 def _status(code: int | None) -> str:
@@ -254,14 +259,19 @@ def _status(code: int | None) -> str:
 
 
 def judge(
-    where: pathlib.Path, changed: Mapping[str, set[int]], *, untested: bool = False
+    where: pathlib.Path,
+    changed: Mapping[str, set[int]],
+    altered: Mapping[str, tuple[int, int]],
+    *,
+    untested: bool = False,
 ) -> tuple[int, int, list[tuple[str, int, str, str]], list[tuple[str, int]]]:
-    """How many mutants touch a changed line, how many changed lines no mutant touches, each
+    """How many mutants alter a changed line, how many changed lines no mutant alters, each
     mutant no test detected, and the place of each whose tests did not finish.
 
-    A finding is (path, line, mutant, what happened to it). Every mutant whose span touches a
-    changed line is judged, whichever function this run named, so a mutant the run left out
-    is a finding ("was not run") rather than a gap: a missing verdict is not a pass. With
+    A finding is (path, line, mutant, what happened to it), at the first changed line the mutant
+    alters. Every mutant that alters one is judged, whichever function this run named, so a
+    mutant the run left out is a finding ("was not run") rather than a gap: a missing verdict is
+    not a pass. A mutant *altered* does not list is judged by mutmut's own place for it. With
     *untested*, mutmut stopped because no test runs any function it mutated, so a mutant with
     no verdict is one no test runs.
     """
@@ -277,17 +287,18 @@ def judge(
                 f"they cannot be judged: is the installed mutmut {SUPPORTED}?"
             ) from exc
         mutated: set[int] = set()
-        for key, span in sorted(spans.items(), key=lambda item: (item[1][0], item[0])):
-            touched = lines & set(range(span[0], span[2] + 1))
+        places = {key: altered.get(key, (span[0], span[2])) for key, span in spans.items()}
+        for key, (first, last) in sorted(places.items(), key=lambda item: (item[1][0], item[0])):
+            touched = lines & set(range(first, last + 1))
             if not touched:
                 continue
             mutated |= touched
             judged += 1
             code = 33 if untested and codes.get(key) is None else codes.get(key)
             if code in _OUT_OF_TIME:
-                unfinished.append((path, span[0]))
+                unfinished.append((path, min(touched)))
             elif code not in _DETECTED:
-                findings.append((path, span[0], key, _status(code)))
+                findings.append((path, min(touched), key, _status(code)))
         unmutated += len(lines - mutated)
     return judged, unmutated, findings, unfinished
 
@@ -356,7 +367,8 @@ def run_diff_mutation(root: pathlib.Path) -> tuple[int, str, dict[str, object]]:
             where = pathlib.Path(scratch) / "run"
             source_root = where.with_name("source")
             static = workspace(root, where, changed, source_root=source_root)
-            names, asked, made = _listed(where, changed)
+            names, asked, altered = _listed(where, changed)
+            made = {key.partition("__mutmut_")[0] for key in altered}
             unjudged = sorted(unjudged + [
                 (*functions[name], _readable(name), "mutmut made no mutant of it")
                 for name in sorted(set(functions) - made)
@@ -385,7 +397,7 @@ def run_diff_mutation(root: pathlib.Path) -> tuple[int, str, dict[str, object]]:
                     f"The copy contains the files Git tracks or would track. Replay: {replay}\n"
                     + output[-2000:]
                 )
-            judged, unmutated, findings, unfinished = judge(where, changed, untested=untested)
+            judged, unmutated, findings, unfinished = judge(where, changed, altered, untested=untested)
             if judged != asked:
                 raise MutationError(
                     f"mutmut listed {asked} mutant(s) on the changed lines and recorded {judged}, so "

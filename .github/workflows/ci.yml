@@ -320,6 +320,10 @@ jobs:
           tests/architecture/test_storable_values.py
           tests/architecture/test_late_refusals.py
           tests/architecture/test_files.py::test_a_filename_the_server_cannot_keep_is_refused_and_leaves_no_file
+          tests/architecture/test_files.py::test_a_job_keeps_the_bytes_of_the_files_it_committed_and_no_others
+          tests/architecture/test_files.py::test_a_removed_file_loses_its_bytes_only_with_its_row
+          tests/architecture/test_files.py::test_a_file_renamed_at_the_same_moment_keeps_its_bytes
+          tests/architecture/test_before_write_commit.py
           tests/architecture/test_declared_archive.py
           tests/architecture/test_declared_calculations.py
           tests/architecture/test_declared_rounding.py
@@ -352,12 +356,14 @@ jobs:
           tests/architecture/test_write_report.py
           tests/architecture/test_utc_datetime.py
           tests/architecture/test_waiting_for_a_connection.py
+          tests/architecture/test_lease_reaper.py
           tests/architecture/test_readiness_postgres.py
           tests/architecture/test_schema_window.py
           tests/architecture/test_seed_checksum.py
           tests/architecture/test_refresh_concurrency_postgres.py
           tests/architecture/test_password_turns.py
           tests/architecture/test_sync_custody.py
+          tests/architecture/test_lease_guide.py
           tests/architecture/test_cli_reseal_json.py
           tests/architecture/test_cli_reseal_batches.py
           tests/outside/test_recorded_answers.py
@@ -459,6 +465,13 @@ jobs:
 
       - name: ruff — security backstop (bandit `S`) and pyflakes (`F`), repo-wide
         run: uv run --group lint ruff check .
+
+      # In an __init__.py, ruff reports a name in __all__ that does not exist only with --preview,
+      # so a public name could be lost under a green build (CurrentUserResolver was, in 0.55.0).
+      # This one rule and not all of preview: that reports 145 other things here, and what it
+      # holds changes with each ruff release.
+      - name: ruff — every name a package lists exists
+        run: uv run --group lint ruff check --preview --select F822 .
 
       - name: import-linter — terp.core layer-0 contract
         run: uv run --group lint lint-imports
@@ -1212,7 +1225,7 @@ jobs:
           # the frontend build above: platform-install reads both manifests' installed copies.
           (cd conformance && npm install /tmp/terp-npm/terpjs-conformance-*.tgz)
           # Installing a tarball writes a `file:` spec into the manifest, and platform-install
-          # holds every @terpjs/* declaration to `^<platform>`. Put back the `^<version>` the
+          # holds every @terpjs/* declaration to `<platform>`. Put back the `<version>` the
           # template declares, the version each tarball carries, so the check judges the
           # app's own pins; node_modules keeps this commit's packed packages, which
           # platform-install still holds to that same version.
@@ -1227,11 +1240,11 @@ jobs:
                   for name, declared in (data.get(key) or {}).items():
                       packed = re.fullmatch(r"file:.*-(\d+\.\d+\.\d+[^/]*)\.tgz", declared)
                       if name.startswith("@terpjs/") and packed:
-                          data[key][name] = f"^{packed.group(1)}"
+                          data[key][name] = packed.group(1)
               manifest.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
           PINS
           # ...and bring each lock to the manifest it now answers, as an app commits the pair:
-          # its root entry back to `^<version>`, every package still the packed one (already
+          # its root entry back to `<version>`, every package still the packed one (already
           # locked at that version), node_modules untouched. Offline, so nothing is resolved
           # from the index. The `locks` check in the profile below then judges the app's own
           # lock and manifest with the tool the image installs with, not the tarball paths

@@ -161,15 +161,25 @@ def test_create_app_refuses_middleware_registration_after_composition() -> None:
     for action in (
         lambda: app.add_middleware(_HeaderStampMiddleware),
         lambda: app.middleware("http")(http_middleware),
+        lambda: FastAPI.add_middleware(app, _HeaderStampMiddleware),
     ):
-        with pytest.raises(BootError, match="after create_app"):
+        with pytest.raises(BootError, match="after create_app") as refused:
             action()
+        # A CORS layer is refused at that seam too, so the message says where CORS goes.
+        assert "SecurityConfig(cors=CorsPolicy" in str(refused.value)
 
 
-def test_create_app_middleware_parameter_remains_the_sanctioned_seam() -> None:
+@pytest.mark.parametrize(
+    "layer",
+    [
+        pytest.param(Middleware(_HeaderStampMiddleware), id="class"),
+        pytest.param(Middleware(lambda app: _HeaderStampMiddleware(app)), id="factory"),
+    ],
+)
+def test_create_app_middleware_parameter_remains_the_sanctioned_seam(layer: Middleware) -> None:
     # The one sanctioned wiring path keeps working: middleware passed at composition
     # is installed and runs (the freeze refuses only post-composition registration).
-    app = create_app([], middleware=[Middleware(_HeaderStampMiddleware)])
+    app = create_app([], middleware=[layer])
     response = TestClient(app).get("/health/live")
     assert response.status_code == 200
     assert response.headers["x-composed"] == "yes"

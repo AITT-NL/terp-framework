@@ -19,7 +19,9 @@ chrome.
 ## Quick start (client-side data)
 
 ```tsx
+import { useState } from "react";
 import {
+  ConfirmDialog,
   DataView,
   InMemoryDataViewRepository,
   LocalStorageViewStateRepository,
@@ -44,22 +46,41 @@ const repository = new InMemoryDataViewRepository(tickets, {
   searchFields: ["title", "status"],
 });
 
-<DataView<Ticket>
-  viewId="tickets.list"                                   // stable key for persisted preferences
-  repository={repository}
-  viewStateRepository={new LocalStorageViewStateRepository()}
-  columns={columns}
-  getRowLabel={(t) => t.title}                         // required with onRowClick (a11y name)
-  onRowClick={(t) => navigate(t.id)}
-  enableSelection
-  batchActions={[{ label: "Archive", onClick: archive, onSelectAll: archiveAll, inline: true }]}
-  rowActions={(t) => [
-    { label: "Delete", variant: "destructive", onClick: remove, disabled: (t) => t.status === "closed" },
-  ]}
-  searchDebounceMs={300}
-  pageSizeOptions={[10, 25, 50, 100]}
-  renderExpanded={(t) => <TicketPreview ticket={t} />}
-/>
+function TicketList() {
+  const [deleting, setDeleting] = useState<Ticket | null>(null);
+  return (
+    <>
+      <DataView<Ticket>
+        viewId="tickets.list"                                   // stable key for persisted preferences
+        repository={repository}
+        viewStateRepository={new LocalStorageViewStateRepository()}
+        columns={columns}
+        getRowLabel={(t) => t.title}                         // required with onRowClick (a11y name)
+        onRowClick={(t) => navigate(t.id)}
+        enableSelection
+        batchActions={[{ label: "Archive", onClick: archive, onSelectAll: archiveAll, inline: true }]}
+        rowActions={(t) => [
+          { label: "Delete", variant: "destructive", onClick: setDeleting, disabled: t.status === "closed" },
+        ]}
+        searchDebounceMs={300}
+        pageSizeOptions={[10, 25, 50, 100]}
+        renderExpanded={(t) => <TicketPreview ticket={t} />}
+      />
+      <ConfirmDialog                                            // a delete asks first
+        open={deleting !== null}
+        onOpenChange={(open) => { if (!open) setDeleting(null); }}
+        onConfirm={() => {
+          if (deleting !== null) remove(deleting);
+          setDeleting(null);
+        }}
+        title="Delete this ticket?"
+        description={deleting?.title}
+        confirmLabel="Delete"
+        destructive
+      />
+    </>
+  );
+}
 ```
 
 ## Opening a record
@@ -75,24 +96,34 @@ use `onRowClick` and `getRowLabel`.
 
 Server-side views keep sorting/filter/pagination in the URL via `useServerDataView`
 (deep-linkable, survives reloads); the repository maps the emitted `DataViewQuery` to
-API parameters through an injectable request adapter:
+API parameters through an injectable request adapter. Say what the endpoint can do: `search`
+and `sort` decide which controls the list offers.
 
 ```tsx
 import { DataView, HttpDataViewRepository, useServerDataView, unwrap } from "@terpjs/react-core";
 
-const repository = new HttpDataViewRepository<NoteRead>({
-  getRowId: (n) => n.id,
-  request: async ({ skip, limit }, signal) => {
-    const page = unwrap(await client.GET("/api/v1/notes/", { params: { query: { skip, limit } }, signal }));
+const repository = new HttpDataViewRepository<InvoiceRead>({
+  getRowId: (i) => i.id,
+  search: false,                  // this endpoint has no search, so there is no search box
+  sort: ["due_on", "amount"],     // it sorts these two columns; `false` where it sorts none
+  request: async ({ skip, limit, sort }, signal) => {
+    const page = unwrap(
+      await client.GET("/api/v1/invoices/", { params: { query: { skip, limit, sort } }, signal }),
+    );
     return { items: page.items, total: page.total };
   },
 });
 
-function NotesPage() {
+function InvoicesPage() {
   const serverQuery = useServerDataView({ initialPageSize: 25 });
   return <DataView repository={repository} columns={columns} serverQuery={serverQuery} />;
 }
 ```
+
+`sort` arrives as `["due_on"]`, or `["-due_on"]` for the last one first: the form a service's
+`list(sort=...)` takes. Its names are column ids, so give a column the name of its `SortField`
+on the server. When the request does not pass `sort` on, write `sort: false`. Without it every
+header is a button that turns an arrow and moves no row.
 
 ## The repository interfaces
 
@@ -105,6 +136,7 @@ function NotesPage() {
 | `capabilities.serverSide` | `true` → the repo does sorting/filtering/paging per query; `false` → it owns a full client-side data set. |
 | `capabilities.search` | Whether the toolbar search box renders. |
 | `capabilities.searchScope` | Whether the broadened "search everything" toggle is supported. |
+| `capabilities.sort?` | The ids of the columns that can be sorted, or `false` for none. Only their headers are sort buttons. Left out, every header is one unless its column has `enableSorting: false`. |
 | `getFacetedValues?(columnId)` | Optional: distinct values of a column (client-side facets). |
 
 Implementations shipped: `InMemoryDataViewRepository` (wraps a plain array;
@@ -128,6 +160,11 @@ versioned envelope; corrupt data falls back to defaults) and
 - **Dates and numbers** in a `cell` renderer should go through `useFormatDate` /
   `useFormatDateTime` / `useFormatNumber`; `toLocaleDateString()` with no argument asks the
   visitor's browser rather than the app, and a repo-wide check refuses it.
+- **A sort that is not possible does nothing**: when a link or a saved view holds a sort on a
+  column that `capabilities.sort` leaves out, the list neither shows nor sends it.
+  `enableSorting: false` turns off one header, and forgets a sort the view had saved on it. An
+  app can still order a server list by such a column, through `serverQuery`. When the
+  repository says `sort`, name that id there too, also when it is not a column.
 - **System columns** are auto-injected in a fixed order — expand toggle, selection
   checkbox, user columns, row-actions (sr-only header) — pinned to narrow widths and
   never hideable/reorderable/resizable.

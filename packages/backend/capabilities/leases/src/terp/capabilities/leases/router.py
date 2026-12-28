@@ -91,6 +91,7 @@ def reap_expired_now(
         released=result.released,
         failed=result.failed,
         purged=result.purged,
+        skipped=result.skipped,
     )
 
 

@@ -57,8 +57,10 @@ export function NotesExplorer() {
       new HttpDataViewRepository<NoteRead>({
         getRowId: (n) => n.id,
         // The notes endpoint pages but does not search/sort yet; advertise that so
-        // the DataView hides the search box (the repo stays the single source of truth).
+        // the DataView shows no search box and no sort buttons (the repo stays the
+        // single source of truth).
         search: false,
+        sort: false,
         request: async ({ skip, limit }, signal) => {
           const page = unwrap(
             await client.GET("/api/v1/notes/", {

@@ -68,7 +68,10 @@ def create_batch(service, session, items):
   serialize before commit, use WriteSessionDep on the route. Let errors escape
   the outer unit. Retry only a replayable operation, from
   outside that unit, with fresh scoped reads. Keep external effects in a
-  transactional outbox. Only database-backed audit rolls back with the rows.
+  transactional outbox. One that cannot be taken back and may run twice, such as
+  deleting an object that goes with its row, can wait for the commit instead:
+  before_write_commit(session, effect) from terp.core.db, called in _after_write.
+  Only database-backed audit rolls back with the rows.
   Choose the batch size for your workload. Splitting a job across transactions
   allows earlier batches to remain committed if a later one fails.
 - Add an always-on read filter by overriding business_filters() — it returns

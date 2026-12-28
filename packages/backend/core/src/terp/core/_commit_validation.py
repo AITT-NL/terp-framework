@@ -69,6 +69,10 @@ class CommitValidation(WriteJournal):
             listener = partial(_begin_before_sqlite_savepoint)
             event.listen(connection, "savepoint", listener)
             self._journal(session, tx).sqlite_listeners.callback(event.remove, connection, "savepoint", listener)
+        if tx.parent is None and connection.dialect.name == "postgresql":
+            self._journal(session, tx).late_constraints.append(
+                partial(connection.exec_driver_sql, "SET CONSTRAINTS ALL IMMEDIATE")
+            )
 
     def refuse_unit(self, session: Session, refusal: Exception) -> None:
         """Hold a nested write's *refusal* against the transaction it staged its work in.
@@ -121,12 +125,21 @@ class CommitValidation(WriteJournal):
         if journal.refusal:
             raise UnvalidatedWriteError(journal.refusal)
         validate = journal.validating or self._refuse()
-        session.flush()  # arch-allow-mutations-emit-audit: materialize pending changes in their owning transaction
+        for _ in range(100):  # As often as SQLAlchemy lets a flush listener stage more rows.
+            session.flush()  # arch-allow-mutations-emit-audit: materialize pending changes in their owning transaction
+            if not journal.effects or not (session.new or session.dirty or session.deleted):
+                break
         journal.committing = True
         self._authorize(session, journal)
         if validate:
             self._check(journal)
             journal.validating = True
+        if journal.effects:
+            # What the database would refuse at the commit, it refuses here: no effect has run yet.
+            for check_now in journal.late_constraints:
+                check_now()
+            for effect in journal.effects:
+                effect()
 
     @staticmethod
     def _authorize(session: Session, journal: _TransactionWrites) -> None:
@@ -160,6 +173,7 @@ class CommitValidation(WriteJournal):
             parent.rollback.callback(rollback.close)
             parent.changes.extend(changes)
             parent.checks.extend(journal.checks)
+            parent.effects.extend(journal.effects)
             parent.origins.update(journal.origins)
             parent.refused = parent.refused or journal.refused
         elif changes and (self.reports or not journal.validating):

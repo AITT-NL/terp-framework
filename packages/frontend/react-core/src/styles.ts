@@ -3489,11 +3489,9 @@ html:has([data-terp="appshell-main"] > [data-fill="workspace"] > [data-edge-to-e
 }
 /* The horizontal scroll container the reset's scrollbar comment already names. A
    marker rather than [data-terp="dataview"] > div, which also matches the toolbar.
-   Marking it makes it match [data-terp]:focus-visible for the first time: Chrome
-   focuses a scroller only when it holds no keyboard-focusable descendant —
-   reachable with every column enableSorting: false, no selection, no onRowClick and
-   no row actions — so such a view now paints the accent ring around its table.
-   Arguably correct, and invisible to all three lanes. */
+   Marking it makes it match [data-terp]:focus-visible: DataView gives it a tabindex
+   when no column sorts and no row has a control, so that the keyboard can scroll it
+   in every browser, and such a view paints the accent ring around its table. */
 [data-terp="dataview-scroll"] {
   overflow-x: auto;
 }
