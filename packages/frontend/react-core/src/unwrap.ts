@@ -1,3 +1,5 @@
+import { markUnanswered } from "./unanswered";
+
 /**
  * Unwrap an `openapi-fetch` result, throwing on any non-2xx.
  *
@@ -42,6 +44,11 @@ export class ApiError extends Error {
    * into a sentence, so the information reached the client and was discarded on arrival.
    */
   readonly fields: Readonly<Record<string, string>>;
+  /**
+   * Every reason the envelope gives, by its own stable `code`, with the number it is about where
+   * it has one: `{ code: "password_too_short", limit: 12 }`. `useErrorMessage` words them.
+   */
+  readonly reasons: readonly { readonly code: string; readonly limit?: number }[];
 
   constructor(
     message: string,
@@ -50,6 +57,7 @@ export class ApiError extends Error {
       status: number;
       requestId?: string;
       fields?: Readonly<Record<string, string>>;
+      reasons?: readonly { readonly code: string; readonly limit?: number }[];
     },
   ) {
     super(message);
@@ -60,6 +68,7 @@ export class ApiError extends Error {
     // Defaulted and frozen: every caller reads `.fields` without a presence check, and an
     // error's reasons cannot be edited into something the server never said.
     this.fields = Object.freeze({ ...options.fields });
+    this.reasons = Object.freeze([...(options.reasons ?? [])]);
   }
 }
 
@@ -84,17 +93,29 @@ export function unwrap<T>(result: FetchResult<T>): T {
   if (result.error !== undefined || !result.response.ok) {
     const envelope =
       result.error !== null && typeof result.error === "object"
-        ? (result.error as { code?: unknown; request_id?: unknown })
+        ? (result.error as { code?: unknown; request_id?: unknown; details?: unknown })
         : {};
-    const failure = describeFailure(result.error, result.response);
-    throw new ApiError(failure.message, {
+    const failure = describeFailure(result.error);
+    const error = new ApiError(failure?.message ?? `Request failed (HTTP ${result.response.status})`, {
       code: typeof envelope.code === "string" ? envelope.code : undefined,
       status: result.response.status,
       requestId: typeof envelope.request_id === "string" ? envelope.request_id : undefined,
-      fields: failure.fields,
+      fields: failure?.fields,
+      reasons: codedReasons(envelope.details),
     });
+    throw failure === null ? markUnanswered(error) : error;
   }
   return result.data as T;
+}
+
+/** The reasons in an envelope's `details` that a client can dispatch on: those with a code. */
+function codedReasons(details: unknown): { code: string; limit?: number }[] {
+  if (!Array.isArray(details)) return [];
+  return details.flatMap((item: { code?: unknown; limit?: unknown } | null) =>
+    typeof item?.code !== "string"
+      ? []
+      : [typeof item.limit === "number" ? { code: item.code, limit: item.limit } : { code: item.code }],
+  );
 }
 
 /** A failure's message and its per-field reasons — one value, because one walk produces both. */
@@ -104,8 +125,8 @@ interface Failure {
 }
 
 /**
- * Human-readable message for a failed request — envelope `detail`, else `code`, else the
- * status — paired with whatever per-field reasons came with it.
+ * Human-readable message for a failed request — envelope `detail`, else `code` — paired with
+ * whatever per-field reasons came with it. `null` when the answer is not one of the app.
  *
  * The envelope keeps its reasons in two different places depending on who raised the error,
  * and both are read here. A Terp `AppError` puts a sentence in `detail` and its structured
@@ -113,7 +134,7 @@ interface Failure {
  * handler makes `detail` *itself* the list — the app registers no `RequestValidationError`
  * override, so that is the shape a schema rejection actually arrives in.
  */
-function describeFailure(error: unknown, response: Response): Failure {
+function describeFailure(error: unknown): Failure | null {
   if (error !== null && typeof error === "object") {
     const envelope = error as { detail?: unknown; details?: unknown; code?: unknown };
     // `details` sits beside `detail` rather than replacing it, so its reasons attach to
@@ -131,7 +152,7 @@ function describeFailure(error: unknown, response: Response): Failure {
       return { message: envelope.code, fields };
     }
   }
-  return { message: `Request failed (HTTP ${response.status})`, fields: {} };
+  return null;
 }
 
 /**

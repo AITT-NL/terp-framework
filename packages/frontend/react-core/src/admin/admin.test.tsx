@@ -705,8 +705,7 @@ describe("the packaged admin area", () => {
       return answer(input, init);
     });
     // While the user is read: a placeholder, never the parent's name as a stand-in title.
-    const loading = await screen.findByRole("heading", { level: 1 });
-    expect(loading).toHaveTextContent("Loading...");
+    const loading = await screen.findByRole("heading", { level: 1, name: "Loading..." });
     expect(loading).not.toHaveTextContent("Users");
     await act(async () => release());
     await waitFor(() =>
@@ -738,9 +737,8 @@ describe("the packaged admin area", () => {
       }
       return answer(input, init);
     });
-    const heading = await screen.findByRole("heading", { level: 1 });
     // Mutation: `record?.name ?? strings.adminGroups`, the parent's name as a stand-in title.
-    expect(heading).toHaveTextContent("Loading...");
+    const heading = await screen.findByRole("heading", { level: 1, name: "Loading..." });
     expect(heading).not.toHaveTextContent("Groups");
   });
 

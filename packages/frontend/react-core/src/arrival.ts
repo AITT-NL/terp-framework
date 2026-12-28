@@ -73,16 +73,23 @@ function focusHeading(heading: HTMLElement): void {
 /**
  * For the page in *article*, named *title* (`""` while its name is not known): put its name in the
  * tab, and take the focus with its heading when a person comes to it, and when what they used on it is
- * gone after *isLoading*. A page inside a page does none of this.
+ * gone after *isLoading* or an error. A page inside a page does none of this. *unknown* is what a page
+ * with an error is called when its name will not come.
  */
-export function usePageArrival(article: RefObject<HTMLElement | null>, title: string, isLoading: boolean): void {
+export function usePageArrival(
+  article: RefObject<HTMLElement | null>,
+  title: string,
+  isLoading: boolean,
+  unknown = "",
+): void {
   const memory = useTrailMemory();
   const isNested = useContext(HeadlineContext) !== null;
   const context = useContext(ArrivalContext);
   const arrival = isNested ? null : context;
   const place = arrival?.place;
   const path = memory?.pathname;
-  useTabTitle(title === "" && path !== undefined ? (memory?.recall(path) ?? "") : title, arrival?.app);
+  const known = title === "" && path !== undefined ? (memory?.recall(path) ?? "") : title;
+  useTabTitle(known === "" ? unknown : known, arrival?.app);
   const focused = useRef<HTMLElement | null>(null);
   const heading = () => article.current?.querySelector<HTMLElement>('[data-terp="page-title"]') ?? null;
 
@@ -106,7 +113,7 @@ export function usePageArrival(article: RefObject<HTMLElement | null>, title: st
   });
 
   // Reading the record again after a change takes the body away, with the button that was pressed in
-  // it. Only for somebody who used the page: a first load moves nothing.
+  // it, and so does an error. Only for somebody who used the page: a first load moves nothing.
   const isUsed = useRef(false);
   useEffect(() => {
     const page = article.current;
@@ -119,7 +126,7 @@ export function usePageArrival(article: RefObject<HTMLElement | null>, title: st
     if (place === undefined || isLoading || !isUsed.current || target === null || !isFocusLost()) return;
     focused.current = target;
     focusHeading(target);
-  }, [place, isLoading]);
+  }, [place, isLoading, unknown]);
 
   // A screen can swap its frame for another when its data is there. The heading that goes takes
   // the focus with it, so the next one gets it.

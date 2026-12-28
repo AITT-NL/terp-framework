@@ -619,11 +619,10 @@ shipped as ADR 0170:
   figures, the trail counted by the viewer's own calendar days, and active accounts as a total
   under a status filter. Packaged screens for sync runs and webhook deliveries stay the later
   candidate.
-- **The capabilities' error codes.** The core's are worded; the capabilities' own — files,
-  multi-factor sign-in, users, auth, access, single sign-on, egress, mail, tenancy and webhooks
-  — still reach a screen as the backend's English detail. Several carry specifics a fixed
-  wording would drop, so each wants its own decision, and some want the envelope to carry
-  their numbers.
+- **The capabilities' error codes.** The core's are worded, and so are those of the capabilities
+  that react-core has a screen or a control for (`test_error_codes_have_wording`). The others —
+  multi-factor sign-in, egress, mail and webhooks — reach an app's own screen as the backend's
+  English detail, unless the app words them with `ErrorMessagesProvider`.
 - [x] **The release: one, as 0.31.0** (the owner's call), with the design pass, the band's
   subtitle and the contrast pass in it. Released 2026-10-04.
 - **The Studio's framework pin** still names 0.30.0. Moving it is the Studio's own change: its

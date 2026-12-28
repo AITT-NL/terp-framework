@@ -1,7 +1,9 @@
+import { useState } from "react";
 import type { ReactNode } from "react";
 
 import { ChooseTenant } from "./ChooseTenant";
 import { ErrorState } from "./ErrorState";
+import { FailedWithoutShell, ReloadPage } from "./failedPage";
 import { useAuth, useTenant } from "./TerpProvider";
 import { useStrings } from "./uiText";
 
@@ -12,12 +14,27 @@ export interface RequireAuthProps {
   pending?: ReactNode;
   /**
    * Rendered when the boot session check got no answer at all — the backend did not
-   * respond, or the connection failed. Defaults to a stated failure, never to the
-   * login view: offering a sign-in form that cannot possibly succeed sends the reader
-   * to check their password for a problem that is not theirs.
+   * respond, or the connection failed. Defaults to a page that says so and offers to load
+   * it again, never to the login view: offering a sign-in form that cannot possibly
+   * succeed sends the reader to check their password for a problem that is not theirs.
    */
   unreachable?: ReactNode;
   children: ReactNode;
+}
+
+/** What is said when no answer came. No page has named the app in the tab yet, so its name is what the tab says. */
+function Unreachable() {
+  const strings = useStrings();
+  const [app] = useState(() => document.title);
+  return (
+    <FailedWithoutShell app={app}>
+      <ErrorState
+        title={strings.backendUnreachableTitle}
+        description={strings.backendUnreachableDescription}
+        action={<ReloadPage />}
+      />
+    </FailedWithoutShell>
+  );
 }
 
 /**
@@ -42,20 +59,8 @@ export function RequireAuth({
 }: RequireAuthProps) {
   const auth = useAuth();
   const tenant = useTenant();
-  const strings = useStrings();
   if (auth.loading()) return <>{pending}</>;
-  if (auth.unreachable()) {
-    return (
-      <>
-        {unreachable ?? (
-          <ErrorState
-            title={strings.backendUnreachableTitle}
-            description={strings.backendUnreachableDescription}
-          />
-        )}
-      </>
-    );
-  }
+  if (auth.unreachable()) return <>{unreachable ?? <Unreachable />}</>;
   if (auth.currentUser() === null) return <>{fallback}</>;
   if (tenant.several && tenant.current === null) return <ChooseTenant />;
   return <>{children}</>;

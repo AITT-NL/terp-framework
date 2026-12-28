@@ -4,6 +4,7 @@ import {
   FileUpload,
   HttpDataViewRepository,
   OverviewPage,
+  Trans,
   unwrap,
   useFileDownload,
   useServerDataView,
@@ -17,6 +18,7 @@ import type { DataViewColumn } from "@terpjs/react-core";
 import { useCallback, useMemo, useState } from "react";
 
 import type { components, paths } from "../../api/schema";
+import { Refused, useRefusal } from "../../refusal";
 
 type FileRead = components["schemas"]["FileRead"];
 
@@ -88,6 +90,7 @@ export function FilesView() {
   const [version, setVersion] = useState(0);
   const [pendingDelete, setPendingDelete] = useState<FileRead | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const refusal = useRefusal();
 
   const repository = useMemo(
     () =>
@@ -123,6 +126,7 @@ export function FilesView() {
   async function onConfirmDelete() {
     if (!pendingDelete) return;
     setDeleting(true);
+    refusal.forget();
     try {
       unwrap(
         await client.DELETE("/api/v1/files/{file_id}", {
@@ -130,14 +134,15 @@ export function FilesView() {
         }),
       );
       toast.success(text({ id: "files.toast.deleted", message: "File deleted" }));
+      setPendingDelete(null);
       setVersion((v) => v + 1);
-    } catch {
-      toast.warning(
-        text({ id: "files.toast.deleteFailed", message: "Could not delete the file" }),
-      );
+    } catch (error) {
+      refusal.refuse(error, text({ id: "files.toast.deleteFailed", message: "Could not delete the file" }), () => {
+        setPendingDelete(null);
+        setVersion((v) => v + 1);
+      });
     } finally {
       setDeleting(false);
-      setPendingDelete(null);
     }
   }
 
@@ -178,14 +183,20 @@ export function FilesView() {
       <ConfirmDialog
         open={pendingDelete !== null}
         onOpenChange={(open) => {
-          if (!open) setPendingDelete(null);
+          if (open) return;
+          setPendingDelete(null);
+          refusal.forget();
         }}
         onConfirm={() => void onConfirmDelete()}
         title={{ id: "files.confirm.title", message: "Delete this file?" }}
-        description={{
-          id: "files.confirm.description",
-          message: "The stored content is removed permanently.",
-        }}
+        description={
+          <Refused why={refusal.why}>
+            <Trans
+              id="files.confirm.description"
+              message="The stored content is removed permanently."
+            />
+          </Refused>
+        }
         destructive
         isPending={deleting}
       />

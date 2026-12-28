@@ -41,11 +41,6 @@ export interface ModuleAccessPanelProps {
   globalRank?: number | null;
 }
 
-/** Why the rungs could not be read: the failure's own message where it has one. */
-function failure(cause: unknown, fallback: string): string {
-  return cause instanceof Error ? cause.message : fallback;
-}
-
 /**
  * The rung this subject holds in *this* module by its own name, or `null`.
  *
@@ -179,7 +174,8 @@ export function ModuleAccessPanel({ subjectId, globalRank = null }: ModuleAccess
   // re-reads without a version bump, and only a write bumps one — which a panel showing no
   // strips cannot produce. A reset here would be a line no test could reach, so the honest
   // shape is not to have one: the operator leaves the screen and comes back, which remounts.
-  const [heldError, setHeldError] = useState<string | null>(null);
+  const [heldCause, setHeldCause] = useState<unknown>(null);
+  const heldError = heldCause === null ? null : reason(heldCause);
 
   // Each question starts without what was said of the one before it.
   useEffect(() => setProblem(undefined), [pending]);
@@ -198,7 +194,7 @@ export function ModuleAccessPanel({ subjectId, globalRank = null }: ModuleAccess
           setSettled(version);
         }
       } catch (cause: unknown) {
-        if (live) setHeldError(failure(cause, strings.requestFailed));
+        if (live) setHeldCause(cause);
       }
     })();
     return () => {

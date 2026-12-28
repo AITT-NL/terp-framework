@@ -55,6 +55,11 @@ def _error_schemas() -> dict[str, Any]:
                 "code": _text("Code", "Which reason this is. It is stable, as the error's code is."),
                 "loc": _text("Loc", "The field it is about. Empty when it is about the whole request."),
                 "msg": _text("Msg", "A sentence for a person. Its words can change."),
+                "limit": {
+                    "type": "integer",
+                    "title": "Limit",
+                    "description": "The number the reason is about, such as a least length, where it has one.",
+                },
             },
         },
     }

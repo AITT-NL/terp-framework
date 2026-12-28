@@ -479,6 +479,7 @@ def test_production_refuses_the_demo_password_wherever_it_is_set(
         with pytest.raises(WeakPasswordError) as refused:
             service.ensure_demo_user(session, email="admin@example.test", role=int(Roles.ADMIN))
         assert "terp user create" in refused.value.message
+        assert [reason.code for reason in refused.value.details] == ["password_too_common"]
         with pytest.raises(WeakPasswordError):
             service.create(session, UserProvision(email="b@example.test", password=DEMO_PASSWORD, role=Roles.VIEWER))
     assert hash_password(_PASSWORD)  # any other password is hashed as before

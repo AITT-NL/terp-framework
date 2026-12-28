@@ -620,6 +620,26 @@ export interface TerpStrings {
   errorCodeIdempotencyNotSupported: string;
   /** A completed request's result is withheld; never suggest blindly resubmitting it. */
   errorCodeIdempotencyReplayNotAuthorized: string;
+  /** Error code `last_admin_protected`: nobody would be left to manage the app. */
+  errorCodeLastAdminProtected: string;
+  /** Error codes `self_admin_action_protected` and `own_membership`: another administrator has to do this. */
+  errorCodeOwnAccount: string;
+  /** Error code `address_taken`: one address is one account. */
+  errorCodeAddressTaken: string;
+  /** Error code `undeclared_role`: the account that signs in has a role the app does not declare. */
+  errorCodeUndeclaredRole: string;
+  /** Error codes `content_type_not_allowed` and `content_type_malformed`: an upload of a kind the app does not take. */
+  errorCodeFileTypeNotAllowed: string;
+  /** Error code `content_type_mismatch`: an upload whose content is not of the kind it says. */
+  errorCodeFileContentMismatch: string;
+  /** Error code `file_quarantined`: a download of a file that the malware scan rejected. */
+  errorCodeFileQuarantined: string;
+  /** A password that is refused because it is short; `{limit}` is the least length. */
+  passwordTooShort: string;
+  /** A password that is refused because it has too few kinds of character; `{limit}` of the four. */
+  passwordTooSimple: string;
+  /** A password that is refused because it is, or contains, one that many people use. */
+  passwordTooCommon: string;
 }
 
 export const DEFAULT_STRINGS: TerpStrings = {
@@ -878,6 +898,16 @@ export const DEFAULT_STRINGS: TerpStrings = {
   errorCodeStillProcessing: "This is still being processed. Wait a moment, then check again.",
   errorCodeIdempotencyNotSupported: "This action does not support automatic retries. Contact support to continue.",
   errorCodeIdempotencyReplayNotAuthorized: "The earlier result cannot be shown. Check the current status before submitting this action again.",
+  errorCodeLastAdminProtected: "This is the last active administrator. Make somebody else an administrator first.",
+  errorCodeOwnAccount: "You cannot do this to your own account. Ask another administrator.",
+  errorCodeAddressTaken: "Another account already has this email address. Use a different one.",
+  errorCodeUndeclaredRole: "This account has a role that this app does not have. Ask an administrator to give it another role.",
+  errorCodeFileTypeNotAllowed: "This kind of file is not allowed here. Choose another file.",
+  errorCodeFileContentMismatch: "The content of this file does not match its type. Choose another file.",
+  errorCodeFileQuarantined: "The malware scan rejected this file, so it cannot be downloaded.",
+  passwordTooShort: "Use at least {limit} characters.",
+  passwordTooSimple: "Use at least {limit} of these kinds of characters: lowercase letters, uppercase letters, digits and symbols.",
+  passwordTooCommon: "Choose a password that is harder to guess, without common words.",
 };
 
 interface UiTextContextValue {

@@ -30,7 +30,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Final
 
-from terp.core.errors import AppError
+from terp.core.errors import AppError, ErrorDetail
 from terp.core.runtime import register_runtime_seam
 
 # A small, cheap denylist of common / breached-shaped passwords (lowercased). Not a
@@ -61,7 +61,12 @@ _MIN_SAFE_LENGTH: Final[int] = 8
 
 
 class WeakPasswordError(AppError):
-    """422 — the password fails the active strength policy (length/classes/denylist)."""
+    """422 — the password fails the active strength policy (length/classes/denylist).
+
+    ``details`` has each reason with its number, so a client can say in the reader's own
+    language what the password needs: ``password_too_short`` (the least length),
+    ``password_too_simple`` (the least number of kinds of character) and ``password_too_common``.
+    """
 
     status_code = 422
     code = "weak_password"
@@ -119,26 +124,50 @@ class PasswordPolicy:
     def is_relaxed(self) -> bool:
         return self.relaxed_reason is not None
 
-    def violations(self, password: str) -> list[str]:
-        """Every reason *password* is rejected (empty when it satisfies the policy)."""
-        problems: list[str] = []
+    def _reasons(self, password: str) -> list[ErrorDetail]:
+        reasons: list[ErrorDetail] = []
         if len(password) < self.min_length:
-            problems.append(f"must be at least {self.min_length} characters")
+            reasons.append(
+                ErrorDetail(
+                    code="password_too_short",
+                    msg=f"must be at least {self.min_length} characters",
+                    limit=self.min_length,
+                )
+            )
         if _character_classes(password) < self.min_character_classes:
-            problems.append(
-                f"must mix at least {self.min_character_classes} of lowercase, "
-                "uppercase, digits, and symbols"
+            reasons.append(
+                ErrorDetail(
+                    code="password_too_simple",
+                    msg=f"must mix at least {self.min_character_classes} of lowercase, "
+                    "uppercase, digits, and symbols",
+                    limit=self.min_character_classes,
+                )
             )
         lowered = password.lower()
         if any(term in lowered for term in self.denylist):
-            problems.append("must not be a common or easily guessed password")
-        return problems
+            reasons.append(
+                ErrorDetail(
+                    code="password_too_common",
+                    msg="must not be a common or easily guessed password",
+                )
+            )
+        return reasons
+
+    def violations(self, password: str) -> list[str]:
+        """Every reason *password* is rejected (empty when it satisfies the policy)."""
+        return [reason.msg for reason in self._reasons(password)]
 
     def validate(self, password: str) -> None:
         """Raise :class:`WeakPasswordError` if *password* fails the policy (fail closed)."""
-        problems = self.violations(password)
+        problems = list(self.violations(password))
         if problems:
-            raise WeakPasswordError(f"Weak password: {'; '.join(problems)}.")
+            # A subclass may add a rule or change the words. No client has words for that, and
+            # reasons without it would hide it, so the sentence then goes alone.
+            reasons = self._reasons(password)
+            is_whole = [reason.msg for reason in reasons] == problems
+            raise WeakPasswordError(
+                f"Weak password: {'; '.join(problems)}.", details=reasons if is_whole else None
+            )
 
     def production_problems(self) -> list[str]:
         """Reasons this policy is unsafe to boot in production (relaxed = no floor)."""

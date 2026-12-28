@@ -5,7 +5,6 @@ import type { components } from "@terpjs/contract";
 import { useHasPermission } from "../Authorized";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { DetailPage } from "../DetailPage";
-import { useErrorMessage } from "../errorMessages";
 import { Field } from "../Field";
 import { useFormatDateTime } from "../format";
 import { Icon } from "../icons";
@@ -15,7 +14,6 @@ import { PageActions } from "../PageActions";
 import { useDeclaredParam } from "../router";
 import { useAuth, useTenant, useTerpClient } from "../TerpProvider";
 import { useToast } from "../toast";
-import { Alert } from "../ui/Alert";
 import { Button } from "../ui/Button";
 import { Input } from "../ui/Input";
 import { useStrings } from "../uiText";
@@ -25,6 +23,7 @@ import { useRecord } from "../useRecord";
 
 import { adminCrumb, renderAdminCrumb } from "./crumbs";
 import { RecordHistory } from "./RecordHistory";
+import { Question, isOutdated, useProblem, useReason } from "./refusal";
 import { appointsAdministrators } from "./roles";
 
 type TenantRead = components["schemas"]["TenantRead"];
@@ -57,7 +56,7 @@ export function TenantDetail() {
 function Detail({ tenantId }: { tenantId: string }) {
   const client = useTerpClient();
   const strings = useStrings();
-  const messageForCode = useErrorMessage();
+  const reason = useReason();
   const formatDateTime = useFormatDateTime();
   const toast = useToast();
   const appoints = appointsAdministrators(useAuth().currentUser());
@@ -66,7 +65,7 @@ function Detail({ tenantId }: { tenantId: string }) {
   const readsAudit = useHasPermission("terp.audit.read");
   const [asked, setAsked] = useState<Asked | null>(null);
   const [typed, setTyped] = useState("");
-  const [problem, setProblem] = useState<string | undefined>(undefined);
+  const [problem, setProblem] = useProblem();
   const [working, setWorking] = useState(false);
 
   const tenant = useRecord<TenantRead>(
@@ -133,22 +132,20 @@ function Detail({ tenantId }: { tenantId: string }) {
       setAsked(null);
       await tenant.reload();
     } catch (error) {
-      const said = messageForCode(error) ?? (error instanceof Error ? error.message : strings.requestFailed);
-      const { code, fields } = error instanceof ApiError ? error : { code: undefined, fields: {} };
-      if (code === "stale_data") {
-        // Somebody else changed it, so the question was about the old one. A new name stays typed.
-        if (withField) setProblem(said);
+      const code = error instanceof ApiError ? error.code : undefined;
+      if (isOutdated(error)) {
+        // Somebody else changed it, so the question was about the old one. A new name stays typed,
+        // unless there is nothing left to give it to.
+        if (withField && code === "stale_data") setProblem(reason(error));
         else {
-          toast.warning(said);
+          toast.warning(reason(error));
           setAsked(null);
         }
         await tenant.reload();
-      } else if (code === "no_such_account") {
-        setProblem(strings.userNotFound);
       } else if (code === "conflict" && asked === "rename") {
         setProblem(strings.tenantNameTaken);
       } else {
-        setProblem(Object.values(fields)[0] ?? said);
+        setProblem(reason(error, asked === "rename" ? "name" : "email"));
       }
     } finally {
       setWorking(false);
@@ -247,10 +244,7 @@ function Detail({ tenantId }: { tenantId: string }) {
         onConfirm={() => void onConfirm()}
         title={`${words?.action ?? ""}: ${record?.name ?? ""}`}
         description={withField ? field : (
-          <Stack gap={3}>
-            {words?.explained}
-            {problem !== undefined && <Alert tone="danger">{problem}</Alert>}
-          </Stack>
+          <Question problem={problem}>{words?.explained}</Question>
         )}
         confirmLabel={words?.action}
         confirmDisabled={withField && typed.trim() === ""}

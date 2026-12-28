@@ -1,13 +1,15 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { LOCALE_EN, LOCALE_NL, LocaleProvider } from "./locale";
 import { RequireAuth } from "./RequireAuth";
 import { BOOT_REQUEST_TIMEOUT_MS, TerpProvider } from "./TerpProvider";
 
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 /**
@@ -66,6 +68,27 @@ describe("a backend that does not answer the boot check", () => {
     // to check their own password for a problem that is not theirs.
     expect(screen.queryByText("please-sign-in")).not.toBeInTheDocument();
     expect(screen.queryByText("app")).not.toBeInTheDocument();
+  });
+
+  it("is a page of its own, with a way to try again and a title in the tab", async () => {
+    vi.stubGlobal("fetch", vi.fn<typeof fetch>(async () => Promise.reject(new TypeError("Failed to fetch"))));
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const reload = vi.fn();
+    vi.stubGlobal("location", { ...window.location, reload });
+    document.title = "Desk";
+    const { unmount } = render(
+      <LocaleProvider locales={{ en: LOCALE_EN, nl: LOCALE_NL }} defaultLocale="nl">
+        <TerpProvider baseUrl="https://api.test"><RequireAuth fallback={null}>app</RequireAuth></TerpProvider>
+      </LocaleProvider>,
+    );
+    const page = within(await screen.findByRole("main"));
+    expect(page.getByRole("heading", { level: 1 })).toHaveTextContent("Er is iets misgegaan");
+    expect(page.getByRole("alert")).toHaveTextContent("De applicatie kan de server niet bereiken.");
+    expect(document.title).toBe("Er is iets misgegaan · Desk");
+    fireEvent.click(page.getByRole("button", { name: "Pagina vernieuwen" }));
+    expect(reload).toHaveBeenCalledOnce();
+    unmount();
+    expect(document.title).toBe("Desk");
   });
 
   it("is loud in the console too, naming the API it could not reach", async () => {

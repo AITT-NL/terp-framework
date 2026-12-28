@@ -211,6 +211,24 @@ describe("the administration, by right", () => {
   });
 
   it.each([
+    ["the page of the roles", "/admin/access", "GET access/model"],
+    ["a new account", "/admin/users/new", "GET access/model"],
+    ["the roles of a group", "/admin/groups/g1", "GET access/model"],
+    ["the roles that a group has", "/admin/groups/g1", "GET access/subjects/g1"],
+  ])("says in its own words why it could not read them: %s", async (_page, path, broken) => {
+    openAs(path, ["terp.users.read", "terp.users.manage", "terp.groups.read", "terp.access.read"], {
+      "GET groups/g1": () =>
+        json({ id: "g1", name: "Desk", description: "", member_count: 0, version: 1,
+          created_at: "2026-12-01T09:00:00Z", updated_at: "2026-12-01T09:00:00Z" }),
+      "GET access/model": () => json({ roles: [], permissions: [], platform: [], modules: [] }),
+      "GET access/subjects/g1": () => json({ subject_id: "g1", via: [], permissions: [], module_roles: [] }),
+      [broken]: () => json({ code: "internal_error", detail: "backend words", request_id: "r1" }, 500),
+    }, {}, {});
+    expect(await screen.findByText("Something went wrong on the server. Try again in a moment.")).toBeInTheDocument();
+    expect(screen.queryByText("backend words")).not.toBeInTheDocument();
+  });
+
+  it.each([
     [["terp.groups.read", "terp.access.read", "terp.access.manage"], 0],
     [["terp.groups.read", "terp.access.read", "terp.access.manage", "notes.export"], 1],
   ])("offers to take back a grant to who holds it as well: %j", async (permissions, offered) => {

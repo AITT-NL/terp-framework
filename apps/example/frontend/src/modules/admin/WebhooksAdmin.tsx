@@ -22,6 +22,7 @@ import { useMemo, useState } from "react";
 import type { FormEvent } from "react";
 
 import type { components, paths } from "../../api/schema";
+import { Refused, useRefusal, useWhy } from "../../refusal";
 import { ADMIN_PARENTS, renderAdminCrumb } from "./crumbs";
 
 type SubscriptionRead = components["schemas"]["WebhookSubscriptionRead"];
@@ -96,6 +97,8 @@ export function WebhooksAdmin() {
   const [creating, setCreating] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<SubscriptionRead | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const refusal = useRefusal();
+  const why = useWhy();
 
   const repository = useMemo(
     () =>
@@ -137,12 +140,7 @@ export function WebhooksAdmin() {
       refetch();
     } catch (error) {
       toast.warning(
-        error instanceof Error
-          ? error.message
-          : text({
-              id: "admin.webhooks.toast.createFailed",
-              message: "Could not create the subscription",
-            }),
+        why(error, text({ id: "admin.webhooks.toast.createFailed", message: "Could not create the subscription" })),
       );
     } finally {
       setCreating(false);
@@ -170,17 +168,14 @@ export function WebhooksAdmin() {
       );
       refetch();
     } catch (error) {
-      toast.warning(
-        error instanceof Error
-          ? error.message
-          : text({ id: "admin.webhooks.toast.updateFailed", message: "Update failed" }),
-      );
+      toast.warning(why(error, text({ id: "admin.webhooks.toast.updateFailed", message: "Update failed" })));
     }
   }
 
   async function onConfirmDelete() {
     if (!pendingDelete) return;
     setDeleting(true);
+    refusal.forget();
     try {
       unwrap(
         await client.DELETE("/api/v1/webhooks/subscriptions/{subscription_id}", {
@@ -190,19 +185,15 @@ export function WebhooksAdmin() {
       toast.success(
         text({ id: "admin.webhooks.toast.deleted", message: "Subscription deleted" }),
       );
+      setPendingDelete(null);
       refetch();
     } catch (error) {
-      toast.warning(
-        error instanceof Error
-          ? error.message
-          : text({
-              id: "admin.webhooks.toast.deleteFailed",
-              message: "Could not delete the subscription",
-            }),
-      );
+      refusal.refuse(error, text({ id: "admin.webhooks.toast.deleteFailed", message: "Could not delete the subscription" }), () => {
+        setPendingDelete(null);
+        refetch();
+      });
     } finally {
       setDeleting(false);
-      setPendingDelete(null);
     }
   }
 
@@ -282,17 +273,23 @@ export function WebhooksAdmin() {
       <ConfirmDialog
         open={pendingDelete !== null}
         onOpenChange={(open) => {
-          if (!open) setPendingDelete(null);
+          if (open) return;
+          setPendingDelete(null);
+          refusal.forget();
         }}
         onConfirm={() => void onConfirmDelete()}
         title={{
           id: "admin.webhooks.confirm.title",
           message: "Delete this subscription?",
         }}
-        description={{
-          id: "admin.webhooks.confirm.description",
-          message: "No further deliveries will be attempted for it.",
-        }}
+        description={
+          <Refused why={refusal.why}>
+            <Trans
+              id="admin.webhooks.confirm.description"
+              message="No further deliveries will be attempted for it."
+            />
+          </Refused>
+        }
         destructive
         isPending={deleting}
       />

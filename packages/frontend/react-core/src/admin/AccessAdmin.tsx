@@ -80,7 +80,7 @@ export function AccessAdmin() {
   const client = useTerpClient();
   const strings = useStrings();
   const [model, setModel] = useState<AccessModel | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [cause, setCause] = useState<unknown>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -89,8 +89,8 @@ export function AccessAdmin() {
       try {
         const loaded = unwrap(await client.GET("/api/v1/access/model", {}));
         if (live) setModel(loaded);
-      } catch (cause: unknown) {
-        if (live) setError(cause instanceof Error ? cause.message : String(cause));
+      } catch (error: unknown) {
+        if (live) setCause(error);
       } finally {
         if (live) setLoading(false);
       }
@@ -112,7 +112,7 @@ export function AccessAdmin() {
       <Stack gap={3}>
         <Alert tone="info">{strings.accessDeclaredOnly}</Alert>
         {loading && <LoadingState />}
-        {!loading && error !== null && <ErrorState description={error} />}
+        {!loading && cause !== null && <ErrorState error={cause} />}
         {rows.map((row) => (
           <ModuleCard key={row.name} row={row} strings={strings} />
         ))}

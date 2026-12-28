@@ -244,6 +244,16 @@
     "errorCodeInternalError": "text",
     "errorCodeStillProcessing": "text",
     "errorCodeIdempotencyNotSupported": "text",
-    "errorCodeIdempotencyReplayNotAuthorized": "text"
+    "errorCodeIdempotencyReplayNotAuthorized": "text",
+    "errorCodeLastAdminProtected": "text",
+    "errorCodeOwnAccount": "text",
+    "errorCodeAddressTaken": "text",
+    "errorCodeUndeclaredRole": "text",
+    "errorCodeFileTypeNotAllowed": "text",
+    "errorCodeFileContentMismatch": "text",
+    "errorCodeFileQuarantined": "text",
+    "passwordTooShort": "text",
+    "passwordTooSimple": "text",
+    "passwordTooCommon": "text"
   }
 }

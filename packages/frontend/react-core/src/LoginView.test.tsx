@@ -190,7 +190,7 @@ describe("LoginView says why the sign-in did not work", () => {
   const WAIT_NL = "Te veel verzoeken tegelijk. Wacht even en probeer het opnieuw.";
   const SERVER = "Something went wrong on the server. Try again in a moment.";
   const SERVER_NL = "Er ging iets mis op de server. Probeer het zo opnieuw.";
-  const UNKNOWN_ROLE = "This account has a role that this app does not have.";
+  const CLOSED = "The desk is closed until Monday.";
 
   it.each([
     ["a wrong address or password", WRONG_PAIR, FAILED, FAILED_NL],
@@ -223,18 +223,20 @@ describe("LoginView says why the sign-in did not work", () => {
       "De applicatie kan de server niet bereiken.",
     ],
     [
-      "a code without a wording",
-      refusal("undeclared_role", UNKNOWN_ROLE, 403),
-      UNKNOWN_ROLE,
-      UNKNOWN_ROLE,
+      "an account with a role that the app does not have",
+      refusal("undeclared_role", "No such role.", 403),
+      "This account has a role that this app does not have. Ask an administrator to give it another role.",
+      "Dit account heeft een rol die deze app niet kent. Vraag een beheerder om het een andere rol te geven.",
     ],
+    ["a code without a wording", refusal("desk_closed", CLOSED, 403), CLOSED, CLOSED],
+    ["a 401 without a code", async () => new Response("<p>Unauthorized</p>", { status: 401 }), FAILED, FAILED_NL],
     [
-      "a refusal without a code",
+      "a proxy whose server is down",
       async () => new Response("<p>Bad gateway</p>", { status: 502 }),
-      FAILED,
-      FAILED_NL,
+      "The application cannot reach its server.",
+      "De applicatie kan de server niet bereiken.",
     ],
-    ["a failing server without a code", async () => new Response(null, { status: 500 }), FAILED, FAILED_NL],
+    ["a failing server without a code", async () => new Response(null, { status: 500 }), SERVER, SERVER_NL],
     [
       "a request that the API could not read",
       async () => json({ detail: [{ loc: ["body", "email"], msg: "Too long." }] }, 422),

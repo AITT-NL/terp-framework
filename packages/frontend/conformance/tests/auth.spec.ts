@@ -27,6 +27,16 @@ test("an unauthenticated visitor is gated to the sign-in screen", async ({ page 
   await expect(primaryNavigation(page)).toHaveCount(0);
 });
 
+test("an app that cannot reach its server is not taken for the sign-in screen", async ({ page }) => {
+  // That page has the frame of the sign-in. Were it found as the sign-in, the test above would
+  // pass on an app without a server.
+  await page.route("**/api/v1/**", (route) => route.abort());
+  await page.goto("/");
+  await expect(page.getByRole("alert")).toBeVisible();
+  await expect(loginHeading(page)).toHaveCount(0);
+  await expect(primaryNavigation(page)).toHaveCount(0);
+});
+
 test("the seeded admin can sign in and reach the app shell", async ({ page }) => {
   await login(page, ADMIN);
   await expect(primaryNavigation(page)).toBeVisible();

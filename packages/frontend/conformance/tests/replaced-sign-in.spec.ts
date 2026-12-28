@@ -61,7 +61,7 @@ async function failureOf(action: Promise<unknown>): Promise<string> {
 
 /** What every such failure owes its reader, whichever helper raised it. */
 function expectTheWaysForward(message: string): void {
-  expect(message).toContain('no [data-terp="login-title"] became visible');
+  expect(message).toContain('[data-terp="login-title"] became visible');
   expect(message).toContain("If this app replaces it (renderTerpApp({ login: … }))");
   expect(message).toContain("sign in and out from the spec by the screen's own accessible names");
   expect(message).toContain("drop the `login` option, so the framework's screen renders again");

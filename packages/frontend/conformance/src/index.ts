@@ -174,7 +174,9 @@ export function assertNotThrottled(response: APIResponse): APIResponse {
  * on and its layout contract checks, so a marker an app writes forges both. When the heading
  * is not there, the helpers fail saying so ({@link notTheFrameworkSignIn}).
  */
-const LOGIN_HEADING = '[data-terp="login-title"]';
+const LOGIN_CARD_HEADING = '[data-terp="login-title"]';
+// The choice of a tenant and a page that failed have the same card and heading, and no form.
+const LOGIN_HEADING = `[data-terp="login-card"]:has([data-terp="login-form"]) ${LOGIN_CARD_HEADING}`;
 const LOGIN_EMAIL = '[data-terp="login-email"] [data-terp="input"]';
 const LOGIN_PASSWORD = '[data-terp="login-password"] [data-terp="input"]';
 const LOGIN_SUBMIT = '[data-terp="login-submit"] [data-terp="button"]';
@@ -286,8 +288,9 @@ export async function login(
   credentials: { email: string; password: string } = ADMIN,
 ): Promise<void> {
   await submitLogin(page, credentials);
+  // Any card, not only the one with the form: a page that failed is not the app shell either.
   await orThrottle(page, () =>
-    expect(page.locator(LOGIN_HEADING)).toHaveCount(0, {
+    expect(page.locator(LOGIN_CARD_HEADING)).toHaveCount(0, {
       timeout: 15_000,
     }),
   );

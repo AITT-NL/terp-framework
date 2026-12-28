@@ -185,7 +185,15 @@
           "body": {"email": "new@acme.test", "password": "short"},
           "answer": {
             "status": 422,
-            "body": {"code": "weak_password", "detail": "Weak password: must be at least 12 characters; must mix at least 2 of lowercase, uppercase, digits, and symbols.", "request_id": "<request 1>"}
+            "body": {
+              "code": "weak_password",
+              "detail": "Weak password: must be at least 12 characters; must mix at least 2 of lowercase, uppercase, digits, and symbols.",
+              "request_id": "<request 1>",
+              "details": [
+                {"code": "password_too_short", "loc": "", "msg": "must be at least 12 characters", "limit": 12},
+                {"code": "password_too_simple", "loc": "", "msg": "must mix at least 2 of lowercase, uppercase, digits, and symbols", "limit": 2}
+              ]
+            }
           }
         }
       ],

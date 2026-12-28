@@ -11,7 +11,7 @@ from types import SimpleNamespace
 
 from pwdlib import PasswordHash
 
-from terp.core import WeakPasswordError, get_settings
+from terp.core import ErrorDetail, WeakPasswordError, get_settings
 
 from terp.capabilities.auth._demo import DEMO_PASSWORD
 
@@ -39,7 +39,8 @@ def hash_password(password: str) -> str:
     if password == DEMO_PASSWORD and get_settings().is_production:
         raise WeakPasswordError(
             "This is the development seed's published demo password, which production "
-            "refuses: bootstrap a real administrator with `terp user create`."
+            "refuses: bootstrap a real administrator with `terp user create`.",
+            details=(ErrorDetail(code="password_too_common", msg="must not be the published demo password"),),
         )
     with _running:
         return _password_hash.hash(password)

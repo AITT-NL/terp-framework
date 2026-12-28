@@ -7,7 +7,10 @@ Password strength (PasswordPolicy, Tier-B)
 
 - Provisioning and resets enforce the app's PasswordPolicy at the users-service
   credential boundary: a weak password is refused with a typed 422 (code weak_password,
-  the uniform envelope), the max_length cap stays the separate DoS guard.
+  the uniform envelope), the max_length cap stays the separate DoS guard. Its details hold
+  each reason with its number as limit (password_too_short, password_too_simple,
+  password_too_common), and useErrorMessage says them in the language of the app. A check of
+  your own that raises WeakPasswordError without details has its sentence shown as written.
 - The safe default is 12+ chars, 2+ character classes, and a common-password denylist
   (length over forced complexity, NIST-aligned). Tier-B: override the VALUES, not shape:
       from terp.core import PasswordPolicy, ControlPlane
