@@ -411,3 +411,90 @@ test("form fields keep their keyboard outline in system high contrast", async ({
     await expect(field).toHaveCSS("outline-width", "2px");
   }
 });
+
+// The page that a person opens takes the focus with its heading, and names itself in the tab. On
+// `?app`, a small app with the router: no specimen has pages to go to. jsdom holds the rules
+// (react-core's router.arrival.test.tsx); what only a browser knows is what is left of the focus when
+// the pressed link leaves the page with the menu of a phone, an `inert` column, and the scroll.
+const inMenu = (page: import("@playwright/test").Page, name: string) =>
+  page.locator('[data-terp="appshell-nav"]').getByRole("link", { name });
+
+test("the focus goes from the menu to the heading of the page, and Tab goes on from there", async ({ page }) => {
+  await page.goto("/?app");
+  await expect(page).toHaveTitle("Home · Order desk");
+  await expect(page.locator("body")).toBeFocused();
+  await inMenu(page, "Orders").focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("heading", { level: 1, name: "Orders" })).toBeFocused();
+  await expect(page).toHaveTitle("Orders · Order desk");
+  await page.keyboard.press("Tab");
+  const filter = page.getByRole("button", { name: "Only open orders" });
+  await expect(filter).toBeFocused();
+  // Only the search part of the address changes: the same page.
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL("/orders?status=open");
+  await expect(filter).toBeFocused();
+});
+
+test("going back keeps the place on the page, with the focus on the heading", async ({ page }) => {
+  await page.goto("/?app");
+  await inMenu(page, "Orders").click();
+  const last = page.locator("main").getByRole("link").last();
+  await last.focus();
+  const place = await page.evaluate(() => window.scrollY);
+  expect(place).toBeGreaterThan(200);
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("heading", { level: 1, name: "Order 1003" })).toBeFocused();
+  await expect(page).toHaveTitle("Order 1003 · Order desk");
+  await page.goBack();
+  await expect(page.getByRole("heading", { level: 1, name: "Orders" })).toBeFocused();
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(place);
+});
+
+test("the next record, a tab with an address and a field that takes the focus keep it", async ({ page }) => {
+  await page.goto("/?app");
+  await inMenu(page, "Orders").click();
+  await page.locator("main").getByRole("link", { name: "Order 1001" }).first().click();
+  await expect(page).toHaveTitle("Order 1001 · Order desk");
+  const titles = await page.evaluateHandle(() => {
+    const seen: string[] = [];
+    new MutationObserver(() => seen.push(document.title)).observe(document.head, { childList: true, subtree: true });
+    return seen;
+  });
+  await page.getByRole("link", { name: "Next: Order 1002" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveTitle("Order 1002 · Order desk");
+  // Until the name of the next record is there, the tab does not keep the name of the one before.
+  expect(await titles.jsonValue()).toEqual(["Order desk", "Order 1002 · Order desk"]);
+  await expect(page.getByRole("link", { name: "Next: Order 1003" })).toBeFocused();
+
+  await inMenu(page, "Preferences").click();
+  await page.getByRole("tab", { name: "Mail" }).focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(page).toHaveURL("/preferences/print");
+  await expect(page.getByRole("tab", { name: "Print" })).toBeFocused();
+
+  await inMenu(page, "Find").focus();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveTitle("Find an order · Order desk");
+  await expect(page.getByRole("textbox", { name: "Order number" })).toBeFocused();
+});
+
+test("the menu of a phone gives the focus to the page that was chosen, else to its button", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/?app");
+  const button = page.getByRole("button", { name: "Open navigation" });
+  await button.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog").getByRole("button", { name: "Close navigation" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(button).toBeFocused();
+
+  await page.keyboard.press("Enter");
+  await inMenu(page, "Orders").focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("heading", { level: 1, name: "Orders" })).toBeFocused();
+  // Two frames later it is still there: the menu, which is closed by now, does not take it back.
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  await expect(page.getByRole("heading", { level: 1, name: "Orders" })).toBeFocused();
+});

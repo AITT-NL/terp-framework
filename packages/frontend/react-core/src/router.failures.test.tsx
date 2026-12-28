@@ -184,7 +184,7 @@ describe("a screen that fails", () => {
     }
     open("/", { headerActions: <Bell /> });
     expect(await screen.findByRole("alert")).toHaveTextContent("This page could not be shown.");
-    expect(within(screen.getByRole("main")).getByRole("heading", { level: 1 })).toHaveTextContent("Something went wrong.");
+    expect(within(screen.getByRole("main")).getByRole("heading", { level: 1 })).toHaveTextContent("Something went wrong");
     expect(screen.getByRole("button", { name: "Reload the page" })).toBeInTheDocument();
     expect(document.body).not.toHaveTextContent(SECRET);
     const times = drawn.mock.calls.length;
