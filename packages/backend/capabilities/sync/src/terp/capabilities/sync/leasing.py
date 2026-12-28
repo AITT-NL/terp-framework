@@ -18,6 +18,7 @@ than on the run row, because what must not overlap is the **source**, not a part
 attempt — and a lease on a row that does not exist yet cannot serialise the decision to
 create it. The registered reaper then closes whatever run that source left ``running``,
 through the audited run service, so recovery lands in the audit trail like any other write.
+A sync that takes over the expired lease before the reaper sees it closes that run itself.
 
 Leasing stays **optional**, and that is deliberate rather than a hedge: an app that wired
 no lease store reconciles exactly as it did before this module existed, so adopting the
@@ -109,9 +110,11 @@ class SourceLeaseGuard:
     def __init__(self, session: Session, resource: LeaseResource, *, holder: str) -> None:
         self._business = session
         self._guard: LeaseGuard | None = None
-        self._deferred = defer_after_job_transaction(session, self._finish)
+        # This only asks whether a job runs: ``release`` queues the real callback, so that the
+        # source is given back after the journal of its run is written.
+        in_job = defer_after_job_transaction(session, lambda: None)
         engine = session.get_bind().engine  # arch-allow-no-raw-connection-access: source-mutex infrastructure needs the owning engine to isolate custody from uncommitted business data, never to execute business SQL directly
-        self._independent = self._deferred and engine.dialect.name != "sqlite"
+        self._independent = in_job and engine.dialect.name != "sqlite"
         self._coordination = WriteGuardedSession(engine) if self._independent else session  # arch-allow-no-raw-session-construction: only non-SQLite job custody gets an isolated guarded session; all business writes remain on the original job session
         try:
             with self._coordination_scope():
@@ -139,6 +142,15 @@ class SourceLeaseGuard:
         with self._coordination_scope():
             return self._guard.heartbeat()
 
+    def close_abandoned_runs(self) -> None:
+        """Close what an earlier holder left ``running``, before this one opens its own run.
+
+        Once the expired lease is taken over, the reaper never sees it again. The write is
+        part of the caller's transaction: when a job fails, the next sync closes the run.
+        """
+        assert self._guard is not None
+        close_stale_runs(self._business, self._guard.lease)
+
     def check(self) -> None:
         """Fence successful local completion on the business transaction's lease lock."""
         assert self._guard is not None
@@ -155,18 +167,18 @@ class SourceLeaseGuard:
 
     def release(self) -> None:
         """A job releases after its transaction; a direct service call releases now."""
-        if not self._deferred:
+        if not defer_after_job_transaction(self._business, self._finish):
             assert self._guard is not None
             self._guard.release()
 
     def _finish(self) -> None:
         try:
-            if self._guard is not None:
-                # The job's commit/rollback has finished. On SQLite this also
-                # repairs a first-acquire SAVEPOINT committed by legacy drivers,
-                # whose in-handler release would otherwise roll back on failure.
-                with fresh_write_scope():
-                    self._guard.release()
+            assert self._guard is not None
+            # The job's commit/rollback has finished. On SQLite this also
+            # repairs a first-acquire SAVEPOINT committed by legacy drivers,
+            # whose in-handler release would otherwise roll back on failure.
+            with fresh_write_scope():
+                self._guard.release()
         finally:
             if self._independent:
                 self._coordination.close()
@@ -191,11 +203,17 @@ def register_stale_run_reaper() -> None:
 
 
 def close_stale_runs(session: Session, lease: Lease) -> None:
-    """Close every ``running`` run for the source whose lease lapsed (the reaper body).
+    """Close every ``running`` run of the source that *lease* names, whose holder is gone.
+
+    The reaper runs it for a lease that lapsed, and a sync for the lease it just took.
 
     Idempotent by construction, which reaping requires: a run already closed is no longer
     ``running``, so a second cycle over the same lease finds nothing to do. The write goes
     through the audited run service, so a reaped run is as traceable as a reconciled one.
+
+    A run that another transaction is changing is left out, never waited for: its late worker
+    is closing it, or a stalled job that took the source over closed it and has not committed.
+    If that job is undone, the next sync closes the run.
     """
     # Imported here, not at module scope: the service imports this module, so the edge has
     # to be one-way at import time.
@@ -208,7 +226,7 @@ def close_stale_runs(session: Session, lease: Lease) -> None:
             col(SyncRun.tenant_scope) == tenant_scope,
             col(SyncRun.source) == entity_type,
             col(SyncRun.status) == STATUS_RUNNING,
-        )
+        ).with_for_update(skip_locked=True)
     ).all()
     for run in stale:
         service.update(

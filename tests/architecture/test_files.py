@@ -13,12 +13,13 @@ import hashlib
 import io
 import uuid
 from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import BinaryIO, ClassVar
 
 import pytest
 from sqlalchemy.pool import StaticPool
-from sqlmodel import Session, SQLModel, create_engine
+from sqlmodel import Session, SQLModel, create_engine, select
 from starlette.requests import Request
 
 from terp.core import (
@@ -26,11 +27,19 @@ from terp.core import (
     BaseService,
     BaseTable,
     BaseUpdateSchema,
+    InMemoryLeaseStore,
+    JobCatalog,
+    JobDefinition,
+    JobEnvelope,
+    LeaseResource,
     NotFoundError,
     RowAccess,
     ValidationFailedError,
 )
+from terp.core import leases
+from terp.core._internal.job_runtime import run_job
 from terp.core._internal.session_guard import WriteGuardedSession
+from terp.core.jobs import configure_jobs
 
 from terp.capabilities.files import (
     DEFAULT_STORAGE_PROFILE,
@@ -74,6 +83,7 @@ from terp.capabilities.files.router import (
     download_file,
     upload_file,
 )
+from terp.capabilities.leases import reap_expired_leases
 
 _CONTENT = b"the stored bytes"
 _PNG = b"\x89PNG\r\n\x1a\n" + _CONTENT  # bytes carrying the PNG signature (ADR 0076)
@@ -277,6 +287,89 @@ def test_store_compensates_a_failed_response(session: Session, storage_root: Pat
             _store(service, session)
         raise ValueError("projection refused")
     assert service.list(session, skip=0, limit=1)[1] == 0
+    assert not any(p for p in storage_root.rglob("*") if p.is_file())
+
+
+def _undone(session: Session) -> None:
+    with pytest.raises(ValueError, match="undone"), session.begin_nested():
+        _store(FileService(), session)
+        raise ValueError("undone")
+
+
+def _job_that_fails(ctx, _payload) -> None:
+    _store(FileService(), ctx.session)
+    raise ValueError("the job failed")
+
+
+def _job_that_fails_after_a_savepoint(ctx, _payload) -> None:
+    with ctx.session.begin_nested():
+        _store(FileService(), ctx.session)
+    raise ValueError("the job failed")
+
+
+def _job_that_undoes_one_of_two(ctx, _payload) -> None:
+    _store(FileService(), ctx.session)
+    _undone(ctx.session)
+
+
+def _job_that_leaves_another_session_uncommitted(ctx, _payload) -> None:
+    with WriteGuardedSession(ctx.session.get_bind()) as other:
+        _store(FileService(), other)
+
+
+def _job_that_fails_after_another_session_committed(ctx, _payload) -> None:
+    with Session(ctx.session.get_bind()) as other:
+        _store(FileService(), other)
+        other.commit()
+    raise ValueError("the job failed")
+
+
+@pytest.mark.parametrize(
+    ("handler", "kept"),
+    [
+        (_job_that_fails, 0),
+        (_job_that_fails_after_a_savepoint, 0),
+        (_job_that_undoes_one_of_two, 1),
+        (_job_that_leaves_another_session_uncommitted, 0),
+        (_job_that_fails_after_another_session_committed, 1),
+    ],
+)
+def test_a_job_keeps_the_bytes_of_the_files_it_committed_and_no_others(
+    terp_db_url: str, storage_root: Path, handler, kept: int
+) -> None:
+    engine = create_engine(terp_db_url)
+    SQLModel.metadata.create_all(engine)
+    configure_jobs(JobCatalog([JobDefinition(name="files.job", payload_schema=BaseSchema, handler=handler)]))
+    failure = None
+    try:
+        run_job(
+            JobEnvelope(name="files.job", payload={}),
+            session_factory=lambda: WriteGuardedSession(engine),
+        )
+    except ValueError as exc:
+        failure = str(exc)
+    with Session(engine) as reader:
+        keys = {row.storage_key for row in reader.exec(select(File)).all()}
+    engine.dispose()
+    assert failure == ("the job failed" if "fails" in handler.__name__ else None)
+    assert len(keys) == kept
+    stored = {p.relative_to(storage_root).as_posix() for p in storage_root.rglob("*") if p.is_file()}
+    assert stored == keys
+
+
+def test_a_failed_lease_recovery_leaves_no_bytes_behind(
+    session: Session, storage_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def recovery(session: Session, _lease) -> None:
+        _store(FileService(), session)
+        raise ValueError("the recovery failed")
+
+    now = [datetime(2026, 1, 1, tzinfo=UTC)]
+    store = InMemoryLeaseStore(clock=lambda: now[0])
+    monkeypatch.setitem(leases._reapers, "files_recovery", recovery)
+    store.acquire(session, LeaseResource("files_recovery", "one"), holder="gone", ttl_seconds=1)
+    now[0] += timedelta(seconds=2)
+    assert reap_expired_leases(session, store).failed == 1
     assert not any(p for p in storage_root.rglob("*") if p.is_file())
 
 
