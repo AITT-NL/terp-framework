@@ -53,7 +53,9 @@ says. `N` below is `ALL_SPECIMENS.length`.
   the real router and the browser's own addresses.
 - **computed** (`visual/computed.spec.ts`) — the resolved values no picture and no static tree can see,
   including every duration, easing and cursor that the screenshot lane's
-  `animations: "disabled"` hides. One test per property.
+  `animations: "disabled"` hides. One test per property. What a dialog does when a person answers it
+  is tested here and in the keyboard lane on `/?questions` (`src/Questions.tsx`), a page that asks from
+  a button, the menu of a page and the menu of a row, and gets its answer when the test gives it.
 - **directions** (`visual/directions.spec.ts`) — the type and shape roles resolved under three
   reference looks that are not the default (`visual/reference-directions.ts`, ADR 0226), each
   injected as an app's `theme.css` arrives: the buttons, fields, cards, empty states, record

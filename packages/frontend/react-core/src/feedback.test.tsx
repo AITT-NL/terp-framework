@@ -3,10 +3,12 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ConfirmDialog } from "./ConfirmDialog";
+import type { ConfirmDialogProps } from "./ConfirmDialog";
 import { EmptyState } from "./EmptyState";
 import { describeError, ErrorState } from "./ErrorState";
 import { UiTextProvider } from "./uiText";
 import { Button } from "./ui/Button";
+import { Input } from "./ui/Input";
 
 afterEach(cleanup);
 
@@ -142,6 +144,17 @@ describe("ConfirmDialog", () => {
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
+  it("stays when somebody closes the file picker of a field in it without a choice", () => {
+    // That is a "cancel" too. It comes up from the field to the dialog, and is no Escape.
+    const onOpenChange = vi.fn();
+    render(
+      <ConfirmDialog open onOpenChange={onOpenChange} onConfirm={() => {}} title="Replace the logo?"
+        description={<input type="file" aria-label="Logo" />} />,
+    );
+    fireEvent(screen.getByLabelText("Logo"), new Event("cancel", { bubbles: true }));
+    expect(onOpenChange).not.toHaveBeenCalled();
+  });
+
   it("blocks Escape and backdrop dismissal and disables buttons while pending", () => {
     const onOpenChange = vi.fn();
     render(
@@ -201,5 +214,58 @@ describe("ConfirmDialog", () => {
       <ConfirmDialog open={false} onOpenChange={() => {}} onConfirm={() => {}} title="Delete?" />,
     );
     expect(document.body.style.overflow).toBe("");
+  });
+
+  // The browser takes the focus from a button that is switched off; jsdom does not, so these
+  // tests do it. That the browser does is held by the keyboard lane of the workbench.
+  function refuse(then: Partial<ConfirmDialogProps> = {}, whileItWorks = () => {}) {
+    const dialog = (props: Partial<ConfirmDialogProps>) => (
+      <ConfirmDialog open onOpenChange={() => {}} onConfirm={() => {}} title="Delete?"
+        description={<Input aria-label="Reason" />} {...props} />
+    );
+    const { rerender } = render(dialog({}));
+    const confirm = screen.getByRole("button", { name: "Confirm" });
+    confirm.focus();
+    rerender(dialog({ isPending: true }));
+    confirm.blur();
+    whileItWorks();
+    rerender(dialog(then));
+  }
+
+  it("gives the focus back to the pressed button when the request ends", () => {
+    refuse();
+    expect(screen.getByRole("button", { name: "Confirm" })).toHaveFocus();
+  });
+
+  it("gives it to the field with the error when there is one", () => {
+    refuse({ description: <Input aria-label="Reason" aria-invalid="true" /> });
+    expect(screen.getByLabelText("Reason")).toHaveFocus();
+  });
+
+  it("gives it to Cancel when the pressed button stays switched off", () => {
+    refuse({ confirmDisabled: true });
+    expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus();
+  });
+
+  it("leaves the focus with somebody who moved it while the request ran", () => {
+    refuse({}, () => screen.getByLabelText("Reason").focus());
+    expect(screen.getByLabelText("Reason")).toHaveFocus();
+  });
+
+  it("does not call the focus back to an old question when its page goes away", () => {
+    const page = (open?: boolean) => (
+      <>
+        <Button>Ask</Button>
+        {open !== undefined && <ConfirmDialog open={open} onOpenChange={() => {}} onConfirm={() => {}} title="Delete?" />}
+      </>
+    );
+    const { rerender } = render(page(false));
+    const button = screen.getByRole("button", { name: "Ask" });
+    button.focus();
+    rerender(page(true));
+    rerender(page(false));
+    button.blur();
+    rerender(page());
+    expect(button).not.toHaveFocus();
   });
 });

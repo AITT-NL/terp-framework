@@ -1222,8 +1222,8 @@ Forms (react-core primitives)
 - Submit through the typed client: const client = useTerpClient();
   await unwrap(client.POST("/api/v1/invoices/", { body })); a failure throws ApiError
   ({code, status, requestId, fields}) — map codes to copy with useErrorMessage, and show
-  success/failure with useToast(). Confirm a destructive action with ConfirmDialog, and
-  say a refusal in it, as an Alert in description or error of its Field, not in a toast.
+  success/failure with useToast(). Confirm a destructive action with ConfirmDialog
+  (isPending while it runs), say a refusal in it (Alert or error of its Field), not in a toast.
 - WHERE `errors.number` ABOVE COMES FROM: ApiError.fields. The backend's typed envelope
   carries per-reason `loc` (AppError details, and FastAPI's own 422 entries, which share
   the shape on purpose), and `unwrap` turns those into `fields` — a plain object keyed by
