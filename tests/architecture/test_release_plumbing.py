@@ -166,6 +166,43 @@ def test_the_tree_is_the_commit_s_exact_bytes_whatever_the_working_copy_holds(tm
     assert tree.submodules == ()
 
 
+@pytest.mark.skipif(os.name == "nt", reason="POSIX container build modes")
+@pytest.mark.parametrize("mask", [0o077, 0o022, 0o002])
+def test_the_build_context_has_git_modes_under_any_operator_umask(tmp_path: pathlib.Path, mask: int) -> None:
+    repo = tmp_path / "repo"
+    committed_app(repo, app_files() | {"app/modules/demo/data": b"data", "bin/run": b"run"})
+    git(repo, "update-index", "--chmod=+x", "bin/run")
+    git(repo, "commit", "-q", "-m", "executable")
+    tree = _git.Tree.read(repo, git(repo, "rev-parse", "HEAD"))
+    root = tmp_path / "private"
+    if mask == 0o077:
+        root.mkdir(mode=0o700)
+    original = os.umask(mask)
+    try:
+        tree.materialize(root)
+    finally:
+        os.umask(original)
+
+    assert root.stat().st_mode & 0o777 == 0o700
+    for directory in ("app", "app/modules", "app/modules/demo", "bin"):
+        assert (root / directory).stat().st_mode & 0o777 == 0o755
+    assert (root / "app/modules/demo/data").stat().st_mode & 0o777 == 0o644
+    assert (root / "bin/run").stat().st_mode & 0o777 == 0o755
+
+
+@pytest.mark.parametrize("occupied", ["app", "pyproject.toml"])
+def test_a_colliding_path_is_named_and_left_alone(tmp_path: pathlib.Path, occupied: str) -> None:
+    repo = tmp_path / "repo"
+    tree = _git.Tree.read(repo, committed_app(repo))
+    out = tmp_path / "context"
+    out.mkdir()
+    original = out / occupied
+    original.write_bytes(b"already here")
+    with pytest.raises(ReleaseError, match=rf"{occupied}.*collides"):
+        tree.materialize(out)
+    assert original.read_bytes() == b"already here"
+
+
 def test_a_link_is_a_link_or_a_refusal_and_a_submodule_is_named(tmp_path: pathlib.Path, monkeypatch) -> None:
     root = tmp_path / "repo"
     sha = committed_app(root)
