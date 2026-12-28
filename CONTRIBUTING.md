@@ -56,6 +56,7 @@ uv run coverage combine                 # joins the data every process wrote (AD
 uv run coverage report                  # last part: the 100% bar (a separate control --
                                         # a plain `pytest` run is green without it)
 uv run ruff check .             # the AppSec baseline (bandit `S`) and pyflakes (`F`)
+uv run ruff check --preview --select F822 .   # every name a package lists in `__all__` exists
 terp fmt             # formats the files YOU touched; formatting is not gated
 ```
 
