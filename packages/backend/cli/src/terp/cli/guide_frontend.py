@@ -71,7 +71,8 @@ Frontend module screens (@terpjs/react-core)
   "Order 1001 · Order desk". So give each page a title of its own, and a record its name
   (title={order?.name ?? null}, null while it loads). Do not set document.title yourself.
 - Opening another page puts the focus on its heading, for the keyboard and a screen reader. A
-  screen that starts with one field may take the focus instead (autoFocus on the Input).
+  screen that starts with one field may take the focus instead (autoFocus on the Input). It
+  goes to the heading too when a page with isLoading took away the button that was pressed.
 - Data always flows through the generated client: useTerpClient() (typed from the backend
   OpenAPI export) and unwrap(...) which throws a typed ApiError carrying code/status.
   A parameter goes in params:

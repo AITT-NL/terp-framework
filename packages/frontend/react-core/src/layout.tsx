@@ -1,6 +1,7 @@
 import { Children } from "react";
 import type { CSSProperties, ElementType, HTMLAttributes, ReactNode } from "react";
 
+import { Form } from "./Form";
 import { useIsMobile } from "./useIsMobile";
 import { useUiText } from "./uiText";
 import type { UiText } from "./uiText";
@@ -60,7 +61,8 @@ export interface StackProps extends Omit<HTMLAttributes<HTMLElement>, "style"> {
  * The layout primitive: a flex container whose gap comes from the token spacing scale, so
  * app modules compose layout **without writing CSS or `style={}`** (the boundary lint refuses
  * the `style` attribute in module code). A vertical `Stack` lays out a form; a `row` Stack
- * with `justify="space-between"` is a toolbar. Anything more bespoke belongs in a react-core
+ * with `justify="space-between"` is a toolbar. `as="form"` renders a form that gives the focus to
+ * the field with the error after a refused save. Anything more bespoke belongs in a react-core
  * component, not ad-hoc styles in a module.
  */
 export function Stack({
@@ -89,8 +91,9 @@ export function Stack({
   // existing baseline is untouched by construction.
   const directions = responsive(direction);
   const gaps = responsive(gap);
+  const Element = Component === "form" ? Form : Component;
   return (
-    <Component
+    <Element
       {...rest}
       data-terp="stack"
       data-direction={directions.narrow}

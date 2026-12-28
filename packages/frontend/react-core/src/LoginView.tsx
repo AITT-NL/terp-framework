@@ -8,6 +8,7 @@ import { useAuth, useSso } from "./TerpProvider";
 import { useStrings, useUiText } from "./uiText";
 import { Button } from "./ui/Button";
 import { Field } from "./Field";
+import { Form } from "./Form";
 import { Input } from "./ui/Input";
 import type { SsoProvider } from "./sso";
 import { ApiError } from "./unwrap";
@@ -141,7 +142,7 @@ export function LoginView({ title, logo, logoDark, ssoProviders = [], devCredent
           {title !== undefined ? <strong>{resolve(title)}</strong> : <h1 data-terp="login-title">{strings.signIn}</h1>}
         </div>
         {title !== undefined && <h1 data-terp="login-title">{strings.signIn}</h1>}
-        <form data-terp="login-form" onSubmit={onSubmit}>
+        <Form data-terp="login-form" onSubmit={onSubmit}>
           {/* Labelled through `Field`, not by placeholder. A placeholder is not an
               accessible name and it disappears the moment someone types, so the field a
               user is halfway through filling has nothing identifying it — WCAG 3.3.2 asks
@@ -195,7 +196,7 @@ export function LoginView({ title, logo, logoDark, ssoProviders = [], devCredent
               {strings.fillDevCredentials}
             </Button>
           ) : null}
-        </form>
+        </Form>
         {ssoProviders.length > 0 ? (
           <>
             <div data-terp="login-separator" aria-hidden="true">

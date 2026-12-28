@@ -17,11 +17,10 @@ import type { UiText } from "../uiText";
  * `aria-describedby` composition, the `aria-invalid`, and the error's `role="alert"` are
  * one implementation, not four that drift.
  *
- * On `role="alert"`: `aria-describedby` is read when focus reaches the control, which
- * covers an error that was already there and covers nothing about one that arrives on
- * submit — by then focus has left the field and the only thing that changed is a span
- * nobody is pointed at. The two announce at different moments, and a submit-time
- * rejection only has the second.
+ * On `role="alert"`: `aria-describedby` is read when focus reaches the control. After a
+ * refused save that is the first field with an error. It covers nothing about the other
+ * fields with an error, or about an error that comes without a submit: there the only
+ * thing that changed is a span nobody is pointed at.
  */
 export interface ControlMessages {
   /** True when an error is present — the caller puts this on `aria-invalid`. */

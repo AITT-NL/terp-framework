@@ -2,7 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef } from "react";
 import type { ReactNode } from "react";
 
 import { Button } from "./ui/Button";
-import { focusFirst, isFocusLost } from "./lostFocus";
+import { focusError, focusFirst, isFocusLost } from "./lostFocus";
 import { injectTerpStyles } from "./styles";
 import { resolveUiTextNode, useStrings, useUiText } from "./uiText";
 import type { UiText, UiTextNode } from "./uiText";
@@ -97,9 +97,8 @@ export function ConfirmDialog({
     const dialog = dialogRef.current;
     if (isPending) {
       pressedRef.current = document.activeElement;
-    } else if (open && dialog?.contains(pressedRef.current) && isFocusLost()) {
+    } else if (open && dialog?.contains(pressedRef.current) && isFocusLost() && !focusError(dialog)) {
       focusFirst([
-        ...dialog.querySelectorAll('[aria-invalid="true"]'),
         pressedRef.current,
         ...dialog.querySelectorAll('[data-terp="dialog-actions"] button'),
       ]);

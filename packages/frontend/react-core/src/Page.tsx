@@ -180,7 +180,7 @@ export function Page({
   const slotOwner = useContext(LayoutSlotContext);
   const articleRef = useRef<HTMLElement>(null);
   const [slotViolation, setSlotViolation] = useState<string | null>(null);
-  usePageArrival(articleRef, title === null ? "" : resolve(title));
+  usePageArrival(articleRef, title === null ? "" : resolve(title), isLoading === true);
   const showsBody = (error === null || error === undefined) && !isLoading;
   useEffect(() => {
     if (contract === null || !showsBody) {

@@ -72,7 +72,6 @@ export function ReviewWorkflow({ id, link }: {
           const name = String(values.get("name")).trim();
           if (!name || rows.some(row => row.id !== current?.id && row.name.toLowerCase() === name.toLowerCase())) {
             setError(name ? "This name is already in use." : "Enter a name.");
-            form.querySelector("input")?.focus();
             return;
           }
           const row: Sync = {

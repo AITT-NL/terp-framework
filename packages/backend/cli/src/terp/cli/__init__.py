@@ -1227,10 +1227,10 @@ Forms (react-core primitives)
 - WHERE `errors.number` ABOVE COMES FROM: ApiError.fields. The backend's typed envelope
   carries per-reason `loc` (AppError details, and FastAPI's own 422 entries, which share
   the shape on purpose), and `unwrap` turns those into `fields` — a plain object keyed by
-  dotted field path, ready to hand straight to Field's `error` prop. That is the whole
-  loop the error envelope opens: a rejected field lights up under its own input instead of
-  degrading to a generic toast. `Object.keys(error.fields).length > 0` is the test for
-  "this belongs on the form".
+  dotted field path, ready to hand straight to Field's `error` prop. After a refused save the
+  first field with an error gets the focus and is scrolled into view, and without one the
+  button gets it back: write no focus code. Use `Stack as="form"`, a button of
+  type="submit" that is off while it saves, and an async onSubmit that waits for the save.
       const RENDERED = ["number", "status"];
       try {
         await unwrap(client.POST("/api/v1/invoices/", { body }));

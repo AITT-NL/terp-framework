@@ -50,7 +50,8 @@ says. `N` below is `ALL_SPECIMENS.length`.
 - **keyboard** (`visual/keyboard.spec.ts`) — where a keystroke sends focus, which neither a
   resting screenshot nor a static tree can say. One test per property, not per specimen. Where it
   goes when another page is opened is tested on `/?app` (`src/RoutedApp.tsx`), a small app with
-  the real router and the browser's own addresses.
+  the real router and the browser's own addresses. So is where it goes after a refused save: its page
+  "New order" is a form longer than the screen, and gets its answer when the test gives it.
 - **computed** (`visual/computed.spec.ts`) — the resolved values no picture and no static tree can see,
   including every duration, easing and cursor that the screenshot lane's
   `animations: "disabled"` hides. One test per property. What a dialog does when a person answers it
