@@ -43,7 +43,7 @@ never been told.
 
 Four places it actually gets in, so check them before you commit:
 
-1. **CHANGELOG entries** — the narrative intro that explains who hit the problem.
+1. **Release notes** (`changelog.d/`) — the narrative intro that explains who hit the problem.
 2. **ADR Context sections** — the same, one paragraph longer.
 3. **Commit subjects and bodies** — no file scan will ever catch these.
 4. **Test docstrings** — where a real-world example gets quoted verbatim.
@@ -192,7 +192,8 @@ a guard to make a change pass:
   Narrow hints for any extra action requirements. Always authorize the submitted move.
 - Use `useVersionedEditor` for persisted drafts. Pin the version and scope by caller
   and tenant. After a conflict or interrupted save, reload and let the user choose.
-  Use `useCreateDraft` for a new record.
+  Use `useCreateDraft` for a new record. Give a `FormPage` its `unsaved` and `saving`, so that
+  it asks before typed work is lost.
 - Include the caller, tenant and relevant record or draft version in read dependencies
   when they can change. Set `clearOnReload: true` on a `useRecord` or `useResource`
   source when a stale result could mislead. Recheck actions on the server.
@@ -301,7 +302,8 @@ in [packages/frontend/react-core/README.md](packages/frontend/react-core/README.
   header then takes the sidebar's surface, so an app's `--color-sidebar-*` still governs it.
 - **Every routed view renders a page archetype** (`Page` / `OverviewPage` / `DetailPage` /
   `HubPage` / `DashboardPage` / `FormPage` / `SettingsPage` / `SplitPage` / `WorkspacePage`)
-  — `buildAppRouter` refuses an unframed view at runtime, fail closed. A screen whose work is a
+  — `buildAppRouter` refuses an unframed view in development and `terp verify --profile full` is
+  red on it; a production build shows it as it is. A screen whose work is a
   surface (a diagram, a plan) is a `WorkspacePage`: its one `CanvasHost` fills the height the
   shell leaves, so a canvas never needs a style to be sized (ADR 0179).
 - **Slot-typed layout contracts (opt-in, ADR 0079)** — an app that declares one once in
@@ -369,6 +371,16 @@ pins, `SPEC_VERSION`, `SPEC_RELEASE`; `docs/RELEASING.md` lists them). The contr
 runs standalone (`cd packages/spec && python -m pytest`). A platform release refuses a pinned
 contracts release that is not yet on PyPI and npm. `test_repo_split_readiness` fails the build
 on any of it, and on a path into `studio/`.
+
+## Release notes
+
+A change that a user of Terp may notice brings its note as a file of its own,
+`changelog.d/<short-name>.<type>.md`, with one of the types `security`, `added`, `changed`,
+`deprecated`, `removed`, `fixed` and `upgrade`. [changelog.d/README.md](changelog.d/README.md) says
+what goes in it. Never write in `CHANGELOG.md` or its two copies: a release fills them
+([ADR 0286](docs/decisions/0286-each-change-brings-its-release-note-as-a-file.md)), and the gate
+refuses an `## Unreleased` section. The contracts in `packages/spec` keep a changelog of their
+own, which you do edit.
 
 ## Run the gate
 

@@ -251,7 +251,7 @@ up and re-run the failed jobs.
 
 ## Cutting a release
 
-1. Confirm every manifest carries the release version and `CHANGELOG.md` records it —
+1. Bump the version and write the release notes ("Version bumps", below), and merge that.
    `uv run pytest tests/architecture/test_release_versions.py` proves the lockstep.
    If the release adds a distribution, bootstrap its PyPI project first (above);
    `uv run python tools/check_pypi_projects.py` answers that locally, and `verify`
@@ -268,8 +268,10 @@ up and re-run the failed jobs.
    with every test green. Nothing published (the publish jobs skip when `verify` fails, so
    the version was not burned), but the tag had to be moved and re-pushed.
 3. Tag `main` and push (do **not** pre-create a GitHub Release in the UI — the workflow
-   creates it after all three publishes succeed). A release tagged on a branch that changed
-   `template/` leaves the next release unable to publish its template (ADR 0237):
+   creates it after all three publishes succeed). `verify` refuses the tag while a release note
+   still waits in `changelog.d` ("If a release note is left", below). A release tagged on a
+   branch that changed `template/` leaves the next release unable to publish its template
+   (ADR 0237):
 
    ```bash
    git tag v0.1.0
@@ -328,6 +330,24 @@ distribution in the table above, and each `@terpjs/*` package). PyPI goes
 first because it is the leg that publishes a built artifact and can therefore fail on
 one. (`terp-spec` 0.21.0 is the worked example of the alternative.)
 
+### If a release note is left
+
+Between releases, notes wait in `changelog.d`. On a tag, `verify` refuses one that is left there
+(`tools/release_notes.py check-release`) and names the files. It usually means that a pull request
+was merged after the notes were written. Nothing has been published, so the version can still be
+tagged again. Delete the tag. Then, on a branch from `main`, take back what the first run did and
+write the section again, now with every note:
+
+```bash
+git push origin :refs/tags/vX.Y.Z && git tag -d vX.Y.Z
+git checkout <the commit that wrote the notes>^ -- CHANGELOG.md changelog.d
+uv run python tools/release_notes.py write X.Y.Z
+```
+
+Merge that, and tag again. If the pull request was merged after the release commit, you can also
+tag the release commit itself. It holds no waiting note, and the late change goes into the next
+release.
+
 ### If verify refuses the template history
 
 On a tag, `verify` reads terp-template before anything is published
@@ -384,8 +404,17 @@ release, which publishes on top.
 
 ## Version bumps
 
-Bump **every** backend `pyproject.toml`, every frontend `package.json`, the template
-pins, and `CHANGELOG.md` in one commit — the gate enforces the lockstep. Then tag
-`v<new-version>`. Leave the contracts' pins (`terp-spec==`, `@terpjs/spec`) alone even where
-they read like the old version: they follow `packages/spec/VERSION`, not the lockstep (ADR 0235),
-and `test_every_spec_pin_names_the_contracts_version` refuses one moved with it.
+Bump **every** backend `pyproject.toml`, every frontend `package.json` and the template
+pins, and write the release notes, in one commit — the gate enforces the lockstep. One command
+turns the notes that wait in `changelog.d` into the new section of `CHANGELOG.md`, refreshes the
+two copies that ship with `terp-core`, removes the files, and stages all of it (ADR 0286):
+
+```bash
+uv run python tools/release_notes.py write <new-version>
+```
+
+Read the section before you commit it. Then tag `v<new-version>`.
+
+Leave the contracts' pins (`terp-spec==`, `@terpjs/spec`) alone even where they read like the old
+version: they follow `packages/spec/VERSION`, not the lockstep (ADR 0235), and
+`test_every_spec_pin_names_the_contracts_version` refuses one moved with it.

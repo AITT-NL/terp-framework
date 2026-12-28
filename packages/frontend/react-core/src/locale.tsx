@@ -246,12 +246,20 @@ export const LOCALE_NL: LocaleCatalog = {
     auditActionDeleted: "Verwijderd",
     auditActionDisclosed: "Ingezien",
     errorTitle: "Er is iets misgegaan.",
+    pageFailedTitle: "Deze pagina kon niet worden getoond.",
+    pageFailedDescription:
+      "Vernieuw de pagina om het opnieuw te proberen. Blijft dit gebeuren, vraag dan een beheerder om hulp.",
+    reloadPage: "Pagina vernieuwen",
     backendUnreachableTitle: "De applicatie kan de server niet bereiken.",
     backendUnreachableDescription:
       "Er kwam geen antwoord van de API. Mogelijk start deze nog op, of staat "
       + "hij uit. Vernieuw de pagina zodra hij draait.",
     confirm: "Bevestigen",
     cancel: "Annuleren",
+    unsavedTitle: "Weggaan zonder op te slaan?",
+    unsavedDescription: "Wat je op deze pagina hebt ingevuld, gaat verloren.",
+    unsavedLeave: "Weggaan",
+    unsavedStay: "Op deze pagina blijven",
     successTitle: "Gelukt",
     warningTitle: "Let op",
     dismiss: "Sluiten",

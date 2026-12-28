@@ -2,6 +2,8 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  isNotFound,
+  CatchBoundary,
   Link,
   Outlet,
   useNavigate,
@@ -11,6 +13,8 @@ import {
   useRouterState,
   useSearch,
   type AnyRoute,
+  type ErrorComponentProps,
+  type NotFoundRouteProps,
   type RouterHistory,
 } from "@tanstack/react-router";
 import type { ComponentType, ReactNode } from "react";
@@ -25,11 +29,12 @@ import type {
   UiText,
 } from "@terpjs/contract";
 
+import { ArrivalContext, useScreenAt, useTabTitle, type Arrival } from "./arrival";
 import { brandMark } from "./BrandMark";
 import { AppShell } from "./AppShell";
 import { rankIn } from "./capabilities";
 import { SwitchTenant } from "./ChooseTenant";
-import { ErrorState } from "./ErrorState";
+import { ErrorState, describeError } from "./ErrorState";
 import { Page } from "./Page";
 import { ProfileView } from "./ProfileView";
 import type {
@@ -58,8 +63,10 @@ import {
   useRouteSearchIndex,
 } from "./routeSearch";
 import { useAuth } from "./TerpProvider";
+import { Code } from "./typography";
+import { Button } from "./ui/Button";
 import { UserMenu } from "./UserMenu";
-import { useStrings } from "./uiText";
+import { resolveUiText, useStrings, useUiText } from "./uiText";
 
 /** Default role-name -> minimum rank map (the bundled viewer/editor/admin ladder). */
 export const DEFAULT_ROLE_RANKS: Record<string, number> = {
@@ -75,28 +82,23 @@ export const PROFILE_PATH = "/profile";
 export const SWITCH_TENANT_PATH = "/switch-tenant";
 
 /**
- * How long a routed view may go unframed before the page-archetype guard refuses it.
+ * How long a routed view may go unframed in development before the page-archetype guard refuses it.
  *
  * The window used to be one macrotask, and one macrotask does not mean what the guard said it
  * meant. The case the grace exists for — an inner component resolving lazily — is a dynamic
  * `import()`, so the frame lands a *chunk fetch* later and never on the next tick; a view
  * framing on a plain `useEffect` → `setState` → commit can lose the race too, because that
  * commit goes through React's scheduler while the deadline is a timer, and on a loaded machine
- * the timer wins. Both shapes were refused: a correct code-split screen replaced by an error
- * boundary on exactly the slow devices that can least afford it, and a test suite that failed
- * on whichever file the CI runner happened to be busy with.
+ * the timer wins. Both shapes were refused.
  *
- * The asymmetry sets the number. Refusing early destroys a working screen in front of a user;
- * refusing late only delays a message a developer reads, and delays it by less than the time it
- * takes to look at what they just broke. So the budget is deliberately generous.
+ * Refusing late only delays a message that a developer reads, so the budget is deliberately
+ * generous. It is still a deadline: absence only becomes a fact once something declares the
+ * waiting over, so a chunk slower than this is refused.
  *
- * It is still a deadline, and the honest limit is that a chunk slower than this is refused. The
- * guard cannot be both fail-closed on an *absent* frame and patient without bound — absence
- * only becomes a fact once something declares the waiting over. Worth knowing while reading
- * that trade: unlike the layout contract, which pairs a lint rule with its runtime check, this
- * control has no build-time half — no lint rule reads the source for it and the Terp Standard
- * catalogs no entry — so this budget is the whole of the judgement, with no second control
- * behind it.
+ * That is why nothing is refused in a production build: there a slow answer is as likely as a
+ * missing frame, and the refusal took a working screen away from the person who used it. The
+ * build-time half is `terp verify --profile full`, which opens the app's screens (ADR 0257) and is red
+ * on one that shows no page, whether this guard speaks or not. No lint rule reads the source for it.
  */
 const ARCHETYPE_GRACE_MS = 2_000;
 
@@ -419,14 +421,95 @@ function DefaultUnauthorized() {
   return <p>{useStrings().unauthorized}</p>;
 }
 
-/** The page for an address whose value is not of the kind that its route declares (ADR 0277). */
+/** The heading of a page that failed. It is the `errorTitle` of a message, without the full stop of a sentence. */
+function useFailedTitle(): string {
+  return useStrings().errorTitle.replace(/[.。]$/, "");
+}
+
+/**
+ * The page for an address of nothing: one that no route has, a value of another kind (ADR 0277), or a
+ * screen that throws `notFound()`.
+ */
 function InvalidAddress() {
   const strings = useStrings();
   return (
-    <Page title={strings.errorTitle}>
+    <Page title={useFailedTitle()}>
       <ErrorState title={strings.errorCodeNotFound} />
     </Page>
   );
+}
+
+/** What the root route shows for an address that no route has: the page the app gave the router, else {@link InvalidAddress}. */
+function NoSuchRoute(props: NotFoundRouteProps) {
+  // No route, so no frame of a routed screen says that this is another page.
+  useScreenAt(useRouterState({ select: (state) => state.location.pathname }));
+  const Missing = useRouter().options.defaultNotFoundComponent;
+  return Missing ? <Missing {...props} /> : <InvalidAddress />;
+}
+
+/**
+ * What a person is told of a failure, and the one thing to do about it. React has already written the
+ * error itself to the console, and only development shows it here.
+ */
+function Failure({ error }: { error: unknown }) {
+  const strings = useStrings();
+  return (
+    <>
+      <ErrorState
+        title={strings.pageFailedTitle}
+        description={strings.pageFailedDescription}
+        action={<Button onClick={() => window.location.reload()}>{strings.reloadPage}</Button>}
+      />
+      {import.meta.env.DEV && <Code block>{describeError(error) ?? String(error)}</Code>}
+    </>
+  );
+}
+
+/**
+ * What stands in the place of a screen that threw, or a part of which could not be loaded. Only the
+ * screen is replaced, so the menu stays and leads on.
+ */
+function ScreenFailed({ error }: { error: unknown }) {
+  return <Page title={useFailedTitle()}><Failure error={error} /></Page>;
+}
+
+/**
+ * What the boundary around a screen shows: the router's page for a failure, which is
+ * {@link ScreenFailed} unless the app set its own. A screen that throws `notFound()` did not fail.
+ */
+function InsteadOfScreen(props: ErrorComponentProps) {
+  const Failed = useRouter().options.defaultErrorComponent ?? ScreenFailed;
+  return isNotFound(props.error) ? <InvalidAddress /> : <Failed {...props} />;
+}
+
+/** The name of the app, also when its translation is missing: that may be why the shell failed. */
+function useNameOfFailedApp(app: UiText): string {
+  const resolve = useUiText();
+  try {
+    return resolve(app);
+  } catch {
+    return resolveUiText(app);
+  }
+}
+
+/** What is left when the shell itself fails, framed as the other pages without a shell are. */
+function ShellFailed({ error, app }: { error: unknown; app: UiText }) {
+  const title = useFailedTitle();
+  useTabTitle(title, useNameOfFailedApp(app));
+  return (
+    <main data-terp="login-view">
+      <div data-terp="login-card">
+        <h1 data-terp="login-title">{title}</h1>
+        <Failure error={error} />
+      </div>
+    </main>
+  );
+}
+
+/** What the root route shows: the router's page for a failure when the app set its own, else {@link ShellFailed}. */
+function InsteadOfShell({ app, ...props }: ErrorComponentProps & { app: UiText }) {
+  const Failed = useRouter().options.defaultErrorComponent;
+  return Failed && Failed !== ScreenFailed ? <Failed {...props} /> : <ShellFailed {...props} app={app} />;
 }
 
 /**
@@ -564,6 +647,10 @@ export function buildAppRouter(
     // for the shell's lifetime, so a page mounted by the next navigation still finds it. Each
     // routed view binds it to its own path (RouteComponent), never to this location.
     const trailLabels = useRef(new Map<string, string>()).current;
+    // Signing out takes the shell away, so the next person starts at a first page again.
+    const place = useRef<Arrival["place"]>({ path: null, isNew: false, hasShown: false }).current;
+    const app = useUiText()(options.title);
+    const arrival = useMemo(() => ({ app, place }), [app, place]);
     return (
       // Publish the router's Link so every layout component that renders an in-app link
       // (Breadcrumbs, HubCard) navigates client-side by default. Forgetting `renderLink`
@@ -630,7 +717,9 @@ export function buildAppRouter(
         )}
       >
         <VisibleNavContext.Provider value={nav}>
-          <Outlet />
+          <ArrivalContext.Provider value={arrival}>
+            <Outlet />
+          </ArrivalContext.Provider>
         </VisibleNavContext.Provider>
       </AppShell>
       </ParamContext.Provider>
@@ -639,7 +728,11 @@ export function buildAppRouter(
     );
   }
 
-  const rootRoute = createRootRoute({ component: Shell });
+  const rootRoute = createRootRoute({
+    component: Shell,
+    errorComponent: (props) => <InsteadOfShell {...props} app={options.title} />,
+    notFoundComponent: NoSuchRoute,
+  });
 
   function guardedRoute(
     path: string,
@@ -652,11 +745,14 @@ export function buildAppRouter(
     const kinds = declarations.get(canonicalRoutePath(path));
     const recoveryName = declaration.invalidParamsView;
     function RouteComponent() {
+      const router = useRouter();
       const user = useAuth().currentUser();
       // The trail's memory, bound to the path THIS view's match is at (ADR 0173): the leaf is
       // remembered as this page's name, never as the name of a location the router has moved on to.
       const trailLabels = useContext(TrailLabelsContext);
-      const { pathname: ownPath, params } = useMatch({ strict: false });
+      const match = useMatch({ strict: false });
+      const { pathname: ownPath, params } = match;
+      useScreenAt(ownPath);
       const memory = useMemo(
         () => (trailLabels === null ? null : trailMemory(trailLabels, ownPath)),
         [trailLabels, ownPath],
@@ -672,28 +768,38 @@ export function buildAppRouter(
       if (invalid && !recoveryName) return <InvalidAddress />;
       const name = invalid ? recoveryName! : viewName;
       return (
-        <RouteSearchContext.Provider value={searchKeys}>
-          <TrailMemoryContext.Provider value={memory}>
-            <LayoutContractContext.Provider value={layoutContract}>
-              <ScreenFrame key={name} name={name} Screen={invalid ? options.views[name]! : View} />
-            </LayoutContractContext.Provider>
-          </TrailMemoryContext.Provider>
-        </RouteSearchContext.Provider>
+        // Each navigation makes a new match, so choosing the same menu entry tries the screen again.
+        <CatchBoundary
+          getResetKey={() => match}
+          errorComponent={InsteadOfScreen}
+          onCatch={(error, info) => {
+            if (!isNotFound(error)) router.options.defaultOnCatch?.(error, info);
+          }}
+        >
+          <RouteSearchContext.Provider value={searchKeys}>
+            <TrailMemoryContext.Provider value={memory}>
+              <LayoutContractContext.Provider value={layoutContract}>
+                <ScreenFrame key={name} name={name} Screen={invalid ? options.views[name]! : View} />
+              </LayoutContractContext.Provider>
+            </TrailMemoryContext.Provider>
+          </RouteSearchContext.Provider>
+        </CatchBoundary>
       );
     }
 
     // Key by view so that a recovery page cannot satisfy the destination's page guard.
     function ScreenFrame({ name, Screen }: { name: string; Screen: ComponentType }) {
       // The runtime half of the "every routed view is a page archetype" control: Page
-      // (composed by OverviewPage / DetailPage / HubPage) marks the render; a routed view
-      // that mounted without any archetype in its tree is refused, fail closed. The check
-      // waits `ARCHETYPE_GRACE_MS` so a view whose archetype lands on a follow-up commit —
-      // a lazy inner component resolving, a frame behind one render of state — is not
-      // refused spuriously; see that constant for why the budget is as generous as it is.
+      // (composed by OverviewPage / DetailPage / HubPage) marks the render; in development a
+      // routed view that mounted without any archetype in its tree is refused. A production build
+      // shows it as it is. The access check above does not depend on this. The check waits `ARCHETYPE_GRACE_MS`
+      // so a view whose archetype lands on a follow-up commit — a lazy inner component
+      // resolving, a frame behind one render of state — is not refused spuriously; see that
+      // constant for why the budget is as generous as it is.
       const marked = useRef(false);
       const [unframed, setUnframed] = useState(false);
       useEffect(() => {
-        if (marked.current) {
+        if (!import.meta.env.DEV || marked.current) {
           return;
         }
         const timer = setTimeout(() => {
@@ -744,5 +850,5 @@ export function buildAppRouter(
   }
 
   const routeTree = rootRoute.addChildren(childRoutes);
-  return createRouter({ routeTree, history: options.history });
+  return createRouter({ routeTree, history: options.history, defaultErrorComponent: ScreenFailed });
 }

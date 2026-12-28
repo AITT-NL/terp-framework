@@ -4823,7 +4823,8 @@ export const SPECIMEN_GROUPS: SpecimenGroup[] = [
     // third, `admin-payload`, since retired — shipped with NO baseline on either platform and
     // were never rendered by the axe lane, which is how five base styles survived the entire
     // 0094 migration inside views both ratchets read as clean. The sheet's own comment on that
-    // block says so.
+    // block says so. The create screens are a `FormPage` now, and `admin-form` is left only on
+    // the page to work in another tenant, which has no specimen.
     //
     // `admin-payload` is gone because the picture it gained is what showed it was a `Code block`
     // written out a second time: a <pre> with a background, a radius and overflow-x, differing
@@ -4863,13 +4864,12 @@ export const SPECIMEN_GROUPS: SpecimenGroup[] = [
       {
         // The real `UserCreate`, mounted the way the app mounts it (see adminScreenSpecimen).
         //
-        // `admin-form` is `max-width: 32rem` and nothing else, so the picture only means
-        // something at a width GREATER than the cap with content that would otherwise stretch:
-        // the specimen card is ~1232px here and every `Input` inside is full-width, so the cap
-        // is the only thing between the fields and the right edge. At a narrower viewport the
-        // declaration would be a no-op and the baseline would gate nothing.
+        // `FormPage` caps the header and the fields at 32rem, so the picture only means something
+        // at a width GREATER than the cap with content that would otherwise stretch: the specimen
+        // card is ~1232px here and every `Input` inside is full-width, so the cap is the only
+        // thing between the fields and the right edge.
         id: "admin-user-create",
-        ready: '[data-terp="admin-form"]',
+        ready: '[data-terp="page"] form',
         title: "UserCreate — the packaged provisioning form",
         node: adminScreenSpecimen(<UserCreate />, "/admin/users/new"),
       },

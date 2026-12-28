@@ -20,13 +20,13 @@ import { useToast } from "../toast";
 import { Button } from "../ui/Button";
 import { Input } from "../ui/Input";
 import { useFormatDate, useFormatDateTime } from "../format";
-import { useErrorMessage } from "../errorMessages";
 import { useStrings } from "../uiText";
 import { ApiError, unwrap } from "../unwrap";
 
 import { ModuleAccessPanel } from "./ModuleAccessPanel";
 import { RecordHistory } from "./RecordHistory";
 import { adminCrumb, renderAdminCrumb } from "./crumbs";
+import { Question, isOutdated, useProblem, useReason } from "./refusal";
 
 type GroupRead = components["schemas"]["GroupRead"];
 type GroupMemberRead = components["schemas"]["GroupMemberRead"];
@@ -47,11 +47,16 @@ const SEARCH_DEBOUNCE_MS = 250;
  */
 export function GroupDetail() {
   const groupId = useDeclaredParam("groupId");
+  // Another group is another page, so an answer that comes late is not said about the wrong one.
+  return <Detail key={groupId} groupId={groupId} />;
+}
+
+function Detail({ groupId }: { groupId: string }) {
   const client = useTerpClient();
   const navigate = useNavigate();
   const toast = useToast();
   const strings = useStrings();
-  const messageForCode = useErrorMessage();
+  const reason = useReason();
   const suggestionsId = useId();
   const manages = useHasPermission("terp.groups.manage");
   // A member is picked by address, and the directory answers who may read accounts.
@@ -78,20 +83,10 @@ export function GroupDetail() {
   const [removingMember, setRemovingMember] = useState(false);
   const [pendingGrant, setPendingGrant] = useState<GrantRead | null>(null);
   const [revoking, setRevoking] = useState(false);
+  const [problem, setProblem] = useProblem();
 
-  useEffect(() => {
-    setMemberQuery("");
-    setSuggestions([]);
-    setPermission("");
-    setDeleteOpen(false);
-    setPendingMember(null);
-    setPendingGrant(null);
-    setAdding(false);
-    setGranting(false);
-    setDeleting(false);
-    setRemovingMember(false);
-    setRevoking(false);
-  }, [groupId]);
+  // Each question starts without what was said of the one before it.
+  useEffect(() => setProblem(undefined), [deleteOpen, pendingMember, pendingGrant]);
 
   const group = useRecord<GroupRead>(
     {
@@ -103,7 +98,6 @@ export function GroupDetail() {
           }),
         ),
     },
-    // Reload when navigating between group detail pages in place.
     [groupId],
   );
 
@@ -207,8 +201,18 @@ export function GroupDetail() {
     [client, groupId, grantsVersion],
   );
 
-  function failed(error: unknown): void {
-    toast.warning(messageForCode(error) ?? (error instanceof Error ? error.message : strings.requestFailed));
+  async function refused(error: unknown) {
+    if (!isOutdated(error)) {
+      setProblem(reason(error));
+      return;
+    }
+    toast.warning(reason(error));
+    setDeleteOpen(false);
+    setPendingMember(null);
+    setPendingGrant(null);
+    setMembersVersion((v) => v + 1);
+    setGrantsVersion((v) => v + 1);
+    await group.reload();
   }
 
   /**
@@ -218,7 +222,7 @@ export function GroupDetail() {
    * these two forms submits only what the user typed: adding a member posts a `user_id` resolved
    * from the typed email, and granting posts the group's own `subject_id` beside the permission.
    * A reason about either of those is not something the one visible input can be edited to fix,
-   * so it belongs where every other unattributed failure on this screen already goes.
+   * so it goes in a toast.
    */
   function failedField(
     error: unknown,
@@ -232,7 +236,7 @@ export function GroupDetail() {
         return;
       }
     }
-    failed(error);
+    toast.warning(reason(error));
   }
 
   async function onAddMember(event: FormEvent) {
@@ -282,6 +286,7 @@ export function GroupDetail() {
   async function onConfirmRemoveMember() {
     if (pendingMember === null) return;
     setRemovingMember(true);
+    setProblem(undefined);
     try {
       unwrap(
         await client.DELETE("/api/v1/groups/{group_id}/members/{user_id}", {
@@ -293,7 +298,7 @@ export function GroupDetail() {
       setMembersVersion((v) => v + 1);
       void group.reload();
     } catch (error) {
-      failed(error);
+      await refused(error);
     } finally {
       setRemovingMember(false);
     }
@@ -322,6 +327,7 @@ export function GroupDetail() {
   async function onConfirmRevoke() {
     if (pendingGrant === null) return;
     setRevoking(true);
+    setProblem(undefined);
     try {
       unwrap(
         await client.DELETE("/api/v1/access/grants/{grant_id}", {
@@ -332,7 +338,7 @@ export function GroupDetail() {
       setPendingGrant(null);
       setGrantsVersion((v) => v + 1);
     } catch (error) {
-      failed(error);
+      await refused(error);
     } finally {
       setRevoking(false);
     }
@@ -340,6 +346,7 @@ export function GroupDetail() {
 
   async function onConfirmDelete() {
     setDeleting(true);
+    setProblem(undefined);
     try {
       unwrap(
         await client.DELETE("/api/v1/groups/{group_id}", {
@@ -349,7 +356,7 @@ export function GroupDetail() {
       toast.success(strings.saved);
       await navigate({ to: "/admin/groups" });
     } catch (error) {
-      failed(error);
+      await refused(error);
     } finally {
       setDeleting(false);
     }
@@ -469,7 +476,7 @@ export function GroupDetail() {
         onOpenChange={setDeleteOpen}
         onConfirm={() => void onConfirmDelete()}
         title={`${strings.deleteGroup}: ${record?.name ?? ""}`}
-        description={strings.deleteGroupConfirm}
+        description={<Question problem={problem}>{strings.deleteGroupConfirm}</Question>}
         confirmLabel={strings.deleteGroup}
         destructive
         isPending={deleting}
@@ -481,7 +488,7 @@ export function GroupDetail() {
         }}
         onConfirm={() => void onConfirmRemoveMember()}
         title={strings.removeMember}
-        description={strings.removeMemberConfirm}
+        description={<Question problem={problem}>{strings.removeMemberConfirm}</Question>}
         confirmLabel={strings.removeMember}
         destructive
         isPending={removingMember}
@@ -493,7 +500,7 @@ export function GroupDetail() {
         }}
         onConfirm={() => void onConfirmRevoke()}
         title={strings.revoke}
-        description={strings.revokeConfirm}
+        description={<Question problem={problem}>{strings.revokeConfirm}</Question>}
         confirmLabel={strings.revoke}
         destructive
         isPending={revoking}

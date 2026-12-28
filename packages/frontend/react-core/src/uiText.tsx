@@ -230,6 +230,12 @@ export interface TerpStrings {
   auditActionDisclosed: string;
   /** Default {@link ErrorState} title. */
   errorTitle: string;
+  /** What stands in the place of a screen that failed, with {@link TerpStrings.pageFailedDescription}. */
+  pageFailedTitle: string;
+  /** What the person can do about it. */
+  pageFailedDescription: string;
+  /** The button that loads the page again there. */
+  reloadPage: string;
   /** Title shown by `RequireAuth` when the backend did not answer the boot check. */
   backendUnreachableTitle: string;
   /** Explanation shown with {@link TerpStrings.backendUnreachableTitle}. */
@@ -238,6 +244,14 @@ export interface TerpStrings {
   confirm: string;
   /** Default cancel-button label of {@link ConfirmDialog}. */
   cancel: string;
+  /** Asked when somebody leaves a {@link FormPage} on which something is not saved. */
+  unsavedTitle: string;
+  /** Under that question: what is lost. */
+  unsavedDescription: string;
+  /** The button that leaves the page all the same. */
+  unsavedLeave: string;
+  /** The button that stays, and keeps what was entered. */
+  unsavedStay: string;
   /** Default success-toast title. */
   successTitle: string;
   /** Default warning-toast title. */
@@ -688,12 +702,20 @@ export const DEFAULT_STRINGS: TerpStrings = {
   auditActionDeleted: "Deleted",
   auditActionDisclosed: "Viewed",
   errorTitle: "Something went wrong.",
+  pageFailedTitle: "This page could not be shown.",
+  pageFailedDescription:
+    "Reload the page to try again. If this keeps happening, ask an administrator for help.",
+  reloadPage: "Reload the page",
   backendUnreachableTitle: "The application cannot reach its server.",
   backendUnreachableDescription:
     "No answer came back from the API. It may still be starting, or stopped. "
     + "Reload once it is running.",
   confirm: "Confirm",
   cancel: "Cancel",
+  unsavedTitle: "Leave without saving?",
+  unsavedDescription: "What you entered on this page will be lost.",
+  unsavedLeave: "Leave",
+  unsavedStay: "Stay on this page",
   successTitle: "Success",
   warningTitle: "Heads up",
   dismiss: "Dismiss",

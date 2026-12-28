@@ -172,7 +172,7 @@ def test_a_release_that_covers_the_whole_set_is_offered_with_the_recipe(
     # The recipe must cover both manifests — a frontend package left behind is the
     # same mixed install by another route.
     assert "==0.6.0" in text
-    assert "^0.6.0" in text
+    assert "Pin every @terpjs/* package to 0.6.0 " in text
     # Step 1 must be executable *before* the upgrade: the installed changelog ends
     # at 0.5.4, so the recipe reaches the 0.6.0 notes through an ephemeral CLI at
     # the target version rather than pointing at a copy that cannot contain them.

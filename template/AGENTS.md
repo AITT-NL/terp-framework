@@ -75,7 +75,8 @@ fails closed with precise, fixable messages.
   Narrow hints for any extra action requirements. Always authorize the submitted move.
 - Use `useVersionedEditor` for persisted drafts. Pin the version and scope by caller
   and tenant. After a conflict or interrupted save, reload and let the user choose.
-  Use `useCreateDraft` for a new record.
+  Use `useCreateDraft` for a new record. Give a `FormPage` its `unsaved` and `saving`, so that
+  it asks before typed work is lost.
 - Include the caller, tenant and relevant record or draft version in read dependencies
   when they can change. Set `clearOnReload: true` on a `useRecord` or `useResource`
   source when a stale result could mislead. Recheck actions on the server.
@@ -143,8 +144,8 @@ standard composition using the same content before making it the app's default.
    typography.
 5. Every routed view renders a page archetype (`Page` / `OverviewPage` / `DetailPage` /
    `FormPage` / `SettingsPage` / `SplitPage` / `DashboardPage` /
-   `HubPage` / `WorkspacePage`) — the router refuses an unframed view at runtime. In-app links go through
-   the router's `Link`, never a raw `<a href="/...">`. Generated apps also opt into the
+   `HubPage` / `WorkspacePage`) — the router refuses an unframed view in development, and
+   `terp verify --profile full` is red on it. In-app links go through the router's `Link`, never a raw `<a href="/...">`. Generated apps also opt into the
    `standard` slot-typed layout contract, declared once in
    `frontend/layout-contract.json` and read by both halves — the lint rule finds the file,
    `main.tsx` imports it: each archetype's body slot accepts only the contract's

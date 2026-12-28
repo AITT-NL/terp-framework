@@ -12,6 +12,10 @@ manifest does not list is reported, and whether it is ever refused is decided la
 counts toward neither the lint's exit code nor the check report's verdict. Every other
 violation is still an error.
 
+Amended on 2026-12-27: the two layers of the page archetype are development and
+`terp verify --profile full`. A production build no longer refuses a routed view without one; the last
+section says why.
+
 ## Context
 
 The frontend boundary rules (`@terp/eslint-boundaries`, design §7.1.5) enforced the
@@ -65,3 +69,25 @@ budget, the lint script, and a CI `frontend` job that runs `npm run lint`.
   `no-cross-module-imports`, ...), keeping suppression aligned with what the linter says.
 - Scaffolded starter views now frame themselves in `OverviewPage`, matching the runtime
   control from the first render.
+
+## Amendment (2026-12-27): a production build shows a screen without a page archetype
+
+The refusal came two seconds after a screen was opened, and it could not tell a missing page from a
+slow answer. A screen that showed "loading" or a good error message without a page around it was
+replaced by an error in front of the person who used it, and the whole app went with it.
+
+- **In development `buildAppRouter` still refuses such a screen**, with the same message.
+- **`terp verify --profile full` is the second layer.** It opens the app's screens, in the profiles
+  `full` and `release` and not in the default `quick`
+  ([ADR 0257](0257-verified-means-every-read-and-every-screen-was-opened-once.md)), and is red on one
+  that never shows a page. It says so by itself too, so it does not depend on the router's refusal. A
+  screen that it could not open is named, and not judged. It answers a screen's requests at once and
+  without an error, so it does not see a loading or error state that has no page around it. Development
+  refuses such a state when it lasts longer than two seconds.
+- **A production build shows the screen as it is.** This was never an access check: the role and the
+  permission of a route are checked before its screen is made, in every build.
+- **A screen that throws no longer takes the app away.** The router puts a page in its place that says so
+  and offers to reload, and the menu stays. That holds for this refusal, and for the refusal of a
+  layout contract (ADR 0079), which is unchanged and still speaks in every build.
+
+The rule is the same: every routed view renders a page archetype.

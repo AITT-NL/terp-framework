@@ -13,12 +13,13 @@ import hashlib
 import io
 import uuid
 from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import BinaryIO, ClassVar
 
 import pytest
 from sqlalchemy.pool import StaticPool
-from sqlmodel import Session, SQLModel, create_engine
+from sqlmodel import Session, SQLModel, create_engine, select
 from starlette.requests import Request
 
 from terp.core import (
@@ -26,11 +27,21 @@ from terp.core import (
     BaseService,
     BaseTable,
     BaseUpdateSchema,
+    InMemoryLeaseStore,
+    JobCatalog,
+    JobDefinition,
+    JobEnvelope,
+    LeaseResource,
     NotFoundError,
     RowAccess,
+    StaleDataError,
     ValidationFailedError,
+    write_transaction,
 )
+from terp.core import leases
+from terp.core._internal.job_runtime import run_job
 from terp.core._internal.session_guard import WriteGuardedSession
+from terp.core.jobs import configure_jobs
 
 from terp.capabilities.files import (
     DEFAULT_STORAGE_PROFILE,
@@ -74,6 +85,7 @@ from terp.capabilities.files.router import (
     download_file,
     upload_file,
 )
+from terp.capabilities.leases import reap_expired_leases
 
 _CONTENT = b"the stored bytes"
 _PNG = b"\x89PNG\r\n\x1a\n" + _CONTENT  # bytes carrying the PNG signature (ADR 0076)
@@ -113,6 +125,11 @@ def session() -> Iterator[Session]:
     with WriteGuardedSession(engine) as sess:
         yield sess
     engine.dispose()
+
+
+def _stored(root: Path) -> set[str]:
+    """The keys whose bytes are in the store."""
+    return {path.relative_to(root).as_posix() for path in root.rglob("*") if path.is_file()}
 
 
 def _store(service: FileService, session: Session, **overrides) -> File:
@@ -269,14 +286,94 @@ def test_store_compensates_the_blob_when_the_row_write_fails(
 
 
 def test_store_compensates_a_failed_response(session: Session, storage_root: Path) -> None:
-    from terp.core import write_transaction
-
     service = FileService()
     with pytest.raises(ValueError, match="projection refused"), write_transaction(session):
         with session.begin_nested():
             _store(service, session)
         raise ValueError("projection refused")
     assert service.list(session, skip=0, limit=1)[1] == 0
+    assert not any(p for p in storage_root.rglob("*") if p.is_file())
+
+
+def _undone(session: Session) -> None:
+    with pytest.raises(ValueError, match="undone"), session.begin_nested():
+        _store(FileService(), session)
+        raise ValueError("undone")
+
+
+def _job_that_fails(ctx, _payload) -> None:
+    _store(FileService(), ctx.session)
+    raise ValueError("the job failed")
+
+
+def _job_that_fails_after_a_savepoint(ctx, _payload) -> None:
+    with ctx.session.begin_nested():
+        _store(FileService(), ctx.session)
+    raise ValueError("the job failed")
+
+
+def _job_that_undoes_one_of_two(ctx, _payload) -> None:
+    _store(FileService(), ctx.session)
+    _undone(ctx.session)
+
+
+def _job_that_leaves_another_session_uncommitted(ctx, _payload) -> None:
+    with WriteGuardedSession(ctx.session.get_bind()) as other:
+        _store(FileService(), other)
+
+
+def _job_that_fails_after_another_session_committed(ctx, _payload) -> None:
+    with Session(ctx.session.get_bind()) as other:
+        _store(FileService(), other)
+        other.commit()
+    raise ValueError("the job failed")
+
+
+@pytest.mark.parametrize(
+    ("handler", "kept"),
+    [
+        (_job_that_fails, 0),
+        (_job_that_fails_after_a_savepoint, 0),
+        (_job_that_undoes_one_of_two, 1),
+        (_job_that_leaves_another_session_uncommitted, 0),
+        (_job_that_fails_after_another_session_committed, 1),
+    ],
+)
+def test_a_job_keeps_the_bytes_of_the_files_it_committed_and_no_others(
+    terp_db_url: str, storage_root: Path, handler, kept: int
+) -> None:
+    engine = create_engine(terp_db_url)
+    SQLModel.metadata.create_all(engine)
+    configure_jobs(JobCatalog([JobDefinition(name="files.job", payload_schema=BaseSchema, handler=handler)]))
+    failure = None
+    try:
+        run_job(
+            JobEnvelope(name="files.job", payload={}),
+            session_factory=lambda: WriteGuardedSession(engine),
+        )
+    except ValueError as exc:
+        failure = str(exc)
+    with Session(engine) as reader:
+        keys = {row.storage_key for row in reader.exec(select(File)).all()}
+    engine.dispose()
+    assert failure == ("the job failed" if "fails" in handler.__name__ else None)
+    assert len(keys) == kept
+    assert _stored(storage_root) == keys
+
+
+def test_a_failed_lease_recovery_leaves_no_bytes_behind(
+    session: Session, storage_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def recovery(session: Session, _lease) -> None:
+        _store(FileService(), session)
+        raise ValueError("the recovery failed")
+
+    now = [datetime(2026, 1, 1, tzinfo=UTC)]
+    store = InMemoryLeaseStore(clock=lambda: now[0])
+    monkeypatch.setitem(leases._reapers, "files_recovery", recovery)
+    store.acquire(session, LeaseResource("files_recovery", "one"), holder="gone", ttl_seconds=1)
+    now[0] += timedelta(seconds=2)
+    assert reap_expired_leases(session, store).failed == 1
     assert not any(p for p in storage_root.rglob("*") if p.is_file())
 
 
@@ -309,6 +406,120 @@ def test_remove_deletes_the_row_then_the_blob(
         service.get(session, row.id)
     with pytest.raises(FileNotFoundError):
         active_storage_backend().open(key)
+
+
+def _removed(session: Session, file_id: uuid.UUID) -> None:
+    FileService().remove(session, file_id)
+
+
+def _removed_before_a_failure(session: Session, file_id: uuid.UUID) -> None:
+    FileService().remove(session, file_id)
+    raise ValueError("undone")
+
+
+def _removed_in_a_savepoint(session: Session, file_id: uuid.UUID) -> None:
+    with session.begin_nested():
+        FileService().remove(session, file_id)
+
+
+def _removed_in_a_savepoint_before_a_failure(session: Session, file_id: uuid.UUID) -> None:
+    _removed_in_a_savepoint(session, file_id)
+    raise ValueError("undone")
+
+
+def _removed_in_a_savepoint_that_is_undone(session: Session, file_id: uuid.UUID) -> None:
+    with pytest.raises(ValueError, match="undone"), session.begin_nested():
+        FileService().remove(session, file_id)
+        raise ValueError("undone")
+
+
+@pytest.mark.parametrize("unit", ["request", "job"])
+@pytest.mark.parametrize(
+    ("steps", "kept"),
+    [
+        (_removed, False),
+        (_removed_before_a_failure, True),
+        (_removed_in_a_savepoint, False),
+        (_removed_in_a_savepoint_before_a_failure, True),
+        (_removed_in_a_savepoint_that_is_undone, True),
+    ],
+)
+def test_a_removed_file_loses_its_bytes_only_with_its_row(
+    terp_db_url: str, storage_root: Path, unit: str, steps, kept: bool
+) -> None:
+    engine = create_engine(terp_db_url)
+    SQLModel.metadata.create_all(engine)
+    with WriteGuardedSession(engine) as session:
+        row = _store(FileService(), session)
+        file_id, key = row.id, row.storage_key
+    failure = None
+    try:
+        if unit == "request":
+            with WriteGuardedSession(engine) as session, write_transaction(session):
+                steps(session, file_id)
+        else:
+            job = JobDefinition(
+                name="files.remove",
+                payload_schema=BaseSchema,
+                handler=lambda ctx, _payload: steps(ctx.session, file_id),
+            )
+            configure_jobs(JobCatalog([job]))
+            run_job(
+                JobEnvelope(name=job.name, payload={}),
+                session_factory=lambda: WriteGuardedSession(engine),
+            )
+    except ValueError as exc:
+        failure = str(exc)
+    with Session(engine) as reader:
+        rows = {found.storage_key for found in reader.exec(select(File)).all()}
+    engine.dispose()
+    assert failure == ("undone" if steps.__name__.endswith("_failure") else None)
+    assert rows == ({key} if kept else set())
+    assert _stored(storage_root) == rows
+
+
+def test_a_file_renamed_at_the_same_moment_keeps_its_bytes(
+    terp_db_url: str, storage_root: Path
+) -> None:
+    engine = create_engine(terp_db_url)
+    SQLModel.metadata.create_all(engine)
+    service = FileService()
+    with WriteGuardedSession(engine) as mine, WriteGuardedSession(engine) as theirs:
+        row = _store(service, mine)
+        file_id = row.id
+        service.update(theirs, file_id, FileUpdate(filename="renamed.txt", version=row.version))
+        with pytest.raises(StaleDataError):
+            service.remove(mine, file_id)
+    with WriteGuardedSession(engine) as reader:
+        found, data = service.load(reader, file_id)
+        assert (found.filename, data) == ("renamed.txt", _CONTENT)
+    engine.dispose()
+
+
+def test_a_store_that_fails_undoes_the_unit_that_removes_a_file(
+    session: Session, storage_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = FileService()
+    kept, removed = _store(service, session), _store(service, session)
+    version, stored = kept.version, _stored(storage_root)
+
+    def unavailable(_key: str) -> None:
+        raise FileStorageError("the store is not available")
+
+    def unit() -> None:
+        with write_transaction(session):
+            service.remove(session, removed.id)
+            service.update(session, kept.id, FileUpdate(filename="new.txt", version=version))
+
+    with monkeypatch.context() as patch:
+        patch.setattr(active_storage_backend(), "delete", unavailable)
+        with pytest.raises(FileStorageError, match="the store is not available"):
+            unit()
+    assert {row.filename for row in service.list(session, skip=0, limit=5)[0]} == {"a.txt"}
+    assert _stored(storage_root) == stored
+    unit()
+    assert [row.filename for row in service.list(session, skip=0, limit=5)[0]] == ["new.txt"]
+    assert _stored(storage_root) == {kept.storage_key}
 
 
 def test_remove_of_an_unknown_id_is_a_typed_404(
@@ -388,6 +599,9 @@ def test_remove_fails_closed_when_the_rows_profile_is_unregistered(
     reset_storage_backend()  # "cold" is gone: its bytes are unreachable
     with pytest.raises(UnknownStorageProfileError):
         service.remove(session, row.id)
+    with pytest.raises(UnknownStorageProfileError), write_transaction(session):
+        service.remove(session, row.id)
+        pytest.fail("The removal is refused where it is asked for, not at the end of the unit.")
     # Fail-closed: the row survives rather than orphaning unreachable bytes.
     assert service.get(session, row.id).id == row.id
 

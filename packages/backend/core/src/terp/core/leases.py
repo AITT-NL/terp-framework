@@ -72,6 +72,7 @@ from typing import Final
 
 from sqlmodel import Session
 
+from terp.core._lease_context import recovering_store
 from terp.core.errors import ConflictError
 from terp.core.runtime import register_runtime_seam
 
@@ -273,7 +274,7 @@ class LeaseStore(ABC):
 
     @abstractmethod
     def forfeit(self, session: Session, lease: Lease) -> bool:
-        """Clear an expired *lease* after its reaper ran; ``False`` if already re-granted."""
+        """Clear an expired *lease* after its reaper ran. ``False``: it is in use, so undo that."""
 
     @abstractmethod
     def purge(self, session: Session, *, idle_seconds: float) -> int:
@@ -528,11 +529,10 @@ def configure_leases(store: LeaseStore | None = None) -> None:
 def active_lease_store() -> LeaseStore | None:
     """The installed store, or ``None`` when this app wired none.
 
-    A capability that leases *optionally* — running unleased exactly as it did before —
-    checks this rather than catching :class:`LeaseError`, so "no store configured" stays a
-    wiring answer and is never confused with a real failure mid-work.
+    A capability that leases *optionally* checks this rather than catching :class:`LeaseError`.
+    In a recovery that the reaper runs, it is the reaper's stand-in for the installed store.
     """
-    return _active_store
+    return recovering_store.get() or _active_store
 
 
 def reset_leases_runtime() -> None:
@@ -590,14 +590,14 @@ def is_durable_lease_store(store: LeaseStore | None) -> bool:
 
 def _require_store() -> LeaseStore:
     """The active store, or a :class:`LeaseError` naming the wiring that is missing."""
-    if _active_store is None:
+    if (store := active_lease_store()) is None:
         raise LeaseError(
             "no lease store is configured; pass create_app(lease_store=...) — e.g. "
             "terp-cap-leases' DatabaseLeaseStore, which keeps leases in the same "
             "database as the rows they protect. There is deliberately no in-process "
             "default: a per-process lease would let two workers hold one resource."
         )
-    return _active_store
+    return store
 
 
 def acquire_lease(
@@ -666,7 +666,7 @@ def expired_leases(
 
 
 def forfeit_lease(session: Session, lease: Lease) -> bool:
-    """Clear an expired *lease* once its reaper ran; ``False`` if already re-granted."""
+    """Clear an expired *lease* once its reaper ran. ``False``: it is in use, so undo that."""
     return _require_store().forfeit(session, lease)
 
 

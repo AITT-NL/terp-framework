@@ -56,6 +56,7 @@ uv run coverage combine                 # joins the data every process wrote (AD
 uv run coverage report                  # last part: the 100% bar (a separate control --
                                         # a plain `pytest` run is green without it)
 uv run ruff check .             # the AppSec baseline (bandit `S`) and pyflakes (`F`)
+uv run ruff check --preview --select F822 .   # every name a package lists in `__all__` exists
 terp fmt             # formats the files YOU touched; formatting is not gated
 ```
 
@@ -81,6 +82,10 @@ A few expectations that save a review round:
   `packages/backend/arch/src/terp/arch/catalog/`, the frontend one in
   `packages/frontend/eslint-boundaries/catalog/`, each corpus beside its package.
   Regenerate the rule pages with `python tools/generate_rule_docs.py`.
+- **A change that a user of Terp may notice brings its release note as a file**,
+  `changelog.d/<short-name>.<type>.md`. [changelog.d/README.md](changelog.d/README.md)
+  lists the types and says what to write. Leave `CHANGELOG.md` alone: a release
+  fills it, and two pull requests that write in it conflict (ADR 0286).
 - **Keep the scope to the change.** A formatting pass over unrelated files makes
   a diff unreviewable, which is why `terp fmt` defaults to `--changed`.
 

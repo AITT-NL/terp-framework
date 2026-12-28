@@ -36,8 +36,14 @@ Frontend module screens (@terpjs/react-core)
   URLs in href/src are refused; a static target="_blank" link needs rel="noopener".
 - Every routed view renders a page archetype (Page / OverviewPage / DetailPage / HubPage /
   DashboardPage / FormPage / SettingsPage / SplitPage / WorkspacePage); buildAppRouter
-  refuses an unframed view at runtime, fail closed. An app can ratchet
-  further with an opt-in slot-typed layout contract (terp guide layouts).
+  refuses an unframed view in development, and `terp verify --profile full` is red on it.
+  A production build shows it as it is, so put the page around the loading and error
+  states too (isLoading / error on the page), or they show without a title. An app can
+  ratchet further with an opt-in slot-typed layout contract (terp guide layouts).
+- A screen that throws, or a part of it that cannot be loaded, is replaced by a page that
+  says so and offers to reload. The menu stays, so do not write an error boundary for this.
+  The error goes to the console; only development shows its text.
+  `terp verify --profile full` names it.
 - Route paths and params are CHECKED, from generated types (ADR 0092). The router is built
   at runtime from the manifests, so nothing type-checks a path or a param name until you
   generate the table from those manifests:
@@ -58,8 +64,14 @@ Frontend module screens (@terpjs/react-core)
   with routeParam from @terpjs/contract:
       navigate({ to: "/records/:recordId", params: { recordId: routeParam("uuid", row.id) } });
   An address with another kind of value shows "This item could not be found." in place of
-  your view. Name a view as invalidParamsView on the route to help with old addresses.
+  your view, and so does an address that no route has. Name a view as invalidParamsView on
+  the route to help with old addresses.
 - User-facing text props are UiText (a plain string, or {id, message} for localization).
+- The title of the page is the title of the browser tab too, with the name of the app after it:
+  "Order 1001 · Order desk". So give each page a title of its own, and a record its name
+  (title={order?.name ?? null}, null while it loads). Do not set document.title yourself.
+- Opening another page puts the focus on its heading, for the keyboard and a screen reader. A
+  screen that starts with one field may take the focus instead (autoFocus on the Input).
 - Data always flows through the generated client: useTerpClient() (typed from the backend
   OpenAPI export) and unwrap(...) which throws a typed ApiError carrying code/status.
   A parameter goes in params:
@@ -67,6 +79,15 @@ Frontend module screens (@terpjs/react-core)
       client.GET("/api/v1/invoices/{item_id}", { params: { path: { item_id: id } } })
   Never write `as any` on a client call: if the type check refuses the call, its address or
   its parameter is wrong.
+- A form on a page of its own is a FormPage, and it asks before typed work is lost when you tell
+  it that there is some. Do this for each form:
+      const { draft, setDraft, unsaved, submitting, submit } = useCreateDraft({ name: "" });
+      <FormPage title="New invoice" parents={[...]} unsaved={unsaved} saving={submitting}>
+  With useVersionedEditor: unsaved={editor.dirty} saving={editor.saving}. With state of your
+  own: two booleans. Then a menu entry, Cancel and Back open a question, and closing the tab
+  gets the browser's own. After a good save go to the next page while saving is still true, or
+  right after it ends: await submit(save); await navigate(...). With unsaved alone the question
+  also comes after a good save. A change of only the search part of the address never asks.
 - The one governed opt-out is a justified `// terp-allow-<rule>: <reason>` marker whose
   counts must exactly match the app's checked-in escape-hatch-budget.json (a ratchet).
 - Unit tests sit beside the code as src/**/*.test.tsx and run with

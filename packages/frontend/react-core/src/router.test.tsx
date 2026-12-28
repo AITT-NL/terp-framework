@@ -133,7 +133,7 @@ describe("declared parameter kinds", () => {
   it("says so in the frame of a page: a heading, and an error that is announced", async () => {
     mount("/kits/8junk");
     expect(await screen.findByRole("alert")).toHaveTextContent("This item could not be found.");
-    expect(screen.getAllByRole("heading", { level: 1 }).map((heading) => heading.textContent)).toEqual(["Something went wrong."]);
+    expect(screen.getAllByRole("heading", { level: 1 }).map((heading) => heading.textContent)).toEqual(["Something went wrong"]);
     expect(document.querySelector('[data-terp="page"] [data-terp="error-state"]')).not.toBeNull();
   });
 
@@ -758,9 +758,9 @@ describe("buildAppRouter", () => {
     ).toThrow(/missing view/);
   });
 
-  it("refuses a routed view that skips the page archetypes (fail closed)", async () => {
+  it("refuses a routed view that skips the page archetypes in development", async () => {
     // The runtime half of the page-archetype control: a view rendering bare markup (no page
-    // archetype in its tree) is refused after mount, not shown.
+    // archetype in its tree) is refused after mount in development, where the tests run.
     const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const fetchMock = vi.fn<typeof fetch>(async (input) => {
       const url = (input as Request).url;
