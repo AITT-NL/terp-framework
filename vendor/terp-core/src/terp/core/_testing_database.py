@@ -117,6 +117,7 @@ def _sqlite_copy(template: Path, tmp_path: Path) -> str:
     target = tmp_path / "terp-migrated.db"
     with closing(sqlite3.connect(template.as_uri() + "?mode=ro", uri=True)) as src:
         with closing(sqlite3.connect(target)) as dst:
+            dst.execute("PRAGMA synchronous=OFF")  # this test's copy: no need to wait for the disk
             src.backup(dst)
     return f"sqlite:///{target}"
 

@@ -21,9 +21,12 @@ from typing import Any
 
 import pytest
 from _pytest.outcomes import Failed, Skipped
+from sqlalchemy import Engine
 
 import terp.core.db
 
+from terp.core._internal.engine import reset_engine
+from terp.core.config import settings
 from terp.core.testing import (
     TERP_POSTGRES_URL_ENV,
     TERP_REQUIRE_POSTGRES_LANE_ENV,
@@ -39,6 +42,31 @@ def test_module_database_restores_the_prior_engine_on_failure(tmp_path: pathlib.
                 assert db.get_engine() is inner
                 raise RuntimeError("interrupted")
         assert db.get_engine() is outer
+
+
+def _synchronous(engine: Engine) -> int:
+    with engine.connect() as connection:
+        return connection.exec_driver_sql("PRAGMA synchronous").scalar_one()
+
+
+def test_only_a_tests_own_database_does_not_wait_for_the_disk(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """0 is OFF and 2 is FULL. The database an app keeps its data in must stay at FULL."""
+    db = terp.core.db
+    monkeypatch.setattr(settings, "DATABASE_URL", f"sqlite:///{tmp_path / 'kept.sqlite3'}")
+    reset_engine()
+    try:
+        assert _synchronous(db.get_engine()) == 2
+        with db._isolated_test_database(tmp_path / "module.sqlite3") as isolated:
+            assert _synchronous(isolated) == 0
+            with isolated.connect() as first, isolated.connect() as second:
+                for connection in (first, second):  # each connection has its own setting
+                    assert connection.exec_driver_sql("PRAGMA synchronous").scalar_one() == 0
+                    assert connection.exec_driver_sql("PRAGMA foreign_keys").scalar_one() == 1
+        assert _synchronous(db.get_engine()) == 2
+    finally:
+        reset_engine()
 
 
 class _RecordingConnection:
