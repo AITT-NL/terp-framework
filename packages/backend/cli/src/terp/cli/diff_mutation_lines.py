@@ -265,6 +265,25 @@ def _alike(one: Iterable[str], other: Iterable[str]) -> int:
     return count
 
 
+def candidates(path: str, source: str, changed: set[int]) -> tuple[Any, list[int], list[str]]:
+    """Build copies only for expressions that could reach a changed line.
+
+    mutmut's generator can filter by the *start* of a node. A call or comparison
+    can start several lines above the edit. Read the cheap spans first, then
+    retain every mutation starting on a selected line so the generated numbers
+    agree with the runner's. Only `altered_lines` decides which copies to test.
+    """
+    from mutmut.mutation.file_mutation import combine_mutations_to_source, create_mutations
+
+    module, mutations, classes, functions = create_mutations(path, source)
+    spans = [m.source_span for m in mutations if m.source_span is not None]
+    starts = {s.start_line for s in spans if not changed.isdisjoint(range(s.start_line, s.end_line + 1))}
+    keep = [m for m in mutations if m.source_span is None or m.source_span.start_line in starts]
+    # Distinguish functions with mutants elsewhere from ones with none at all.
+    made, _ = touched_functions(source, path, {s.start_line for s in spans})
+    return combine_mutations_to_source(module, keep, classes, functions), sorted(starts), sorted(made)
+
+
 def altered_lines(source: str, made: Any) -> dict[str, tuple[int, int]]:
     """The first and the last line of *source* that each mutant of *made* alters, by mutmut's name.
 

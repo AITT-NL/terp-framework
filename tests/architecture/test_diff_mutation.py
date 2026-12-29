@@ -872,6 +872,29 @@ def test_a_mutant_whose_place_cannot_be_read_keeps_mutmut_s_own(
     assert moved["x_plain__mutmut_1"] == (4, 8)
 
 
+@pytest.mark.parametrize("changed", [{7, 16, 29, 34, 45, 54, 61}, {44}, {55}])
+def test_narrow_generation_preserves_the_mutations_of_each_edited_line(tmp_path, monkeypatch, changed):
+    """Compare the actual replacements, since each function is numbered afresh."""
+    from terp.cli.diff_mutation_lines import candidates
+
+    all_copies, _ = _altered(tmp_path, monkeypatch, PLACED)
+    few, _, _ = candidates("app/placed.py", PLACED, changed)
+
+    def selected(copies):
+        source = copies.code.splitlines()
+        found = []
+        for key, (first, last) in altered_lines(PLACED, copies).items():
+            if changed.isdisjoint(range(first, last + 1)):
+                continue
+            span = copies.line_span_by_function_name[key]
+            body = "\n".join(source[span.start - 1:span.end])
+            found.append((first, last, body.replace(key, key.partition("__mutmut_")[0])))
+        return sorted(found)
+
+    assert len(few.mutant_names) < len(all_copies.mutant_names)
+    assert selected(few) == selected(all_copies) != []
+
+
 #: Of its two mutants, ``>=`` and the number moved by one, the test below notices neither.
 HALF_TESTED = CALC + "\n\ndef many(value):\n    return value > 1\n"
 
@@ -962,11 +985,21 @@ def test_only_the_mutants_of_the_changed_lines_run_on_the_cpus_there_are(
     (args,) = runs.args
     ran = {key for key, status in runs.codes.items() if status is not None}
     assert {key.partition("__mutmut_")[0] for key in ran} == {"app.steps.x_steps", "app.calc.x_over"}
-    # `value + 1` has mutants of its own, on a line the change did not write.
-    left = {key for key in set(runs.codes) - ran if key.startswith("app.steps.")}
-    assert left, runs.codes
+    # Neither the earlier addition nor the unchanged functions in calc.py need
+    # generated copies. The comparison is the only mutant in each function.
+    assert len(ran) == 2 and set(runs.codes) == ran, runs.codes
     assert args[:3] == ("run", "--max-children", "3")
-    assert set(args[3:]) == {"app.calc.x_over__mutmut_*", *(key for key in ran if key.startswith("app.steps."))}
+    assert set(args[3:]) == {"app.calc.x_over__mutmut_*", "app.steps.x_steps__mutmut_*"}
+
+
+def test_an_unchanged_function_is_not_expanded_even_when_nothing_tests_the_edit(
+    tmp_path: pathlib.Path, runs: _Runs
+) -> None:
+    root = _project(tmp_path)
+    _write(root, {"app/calc.py": CALC.replace("a * b", "a - b")})
+    code, report, _ = run_diff_mutation(root)
+    assert code == 1 and "no test runs it" in report, report
+    assert set(runs.codes) == {"app.calc.x_unchecked__mutmut_1"}
 
 
 def test_a_change_no_mutant_touches_starts_no_test(tmp_path: pathlib.Path, runs: _Runs) -> None:
@@ -1039,8 +1072,10 @@ def test_a_red_report_also_names_what_mutmut_makes_no_mutant_of(tmp_path: pathli
     ("program", "said"),
     [
         ("raise SystemExit('no such module')", "mutmut could not list the mutants of the changed files"),
-        ("{list}\nmade['app/calc.py']['app.calc.x_over__mutmut_99'] = [10, 10]\nprint(json.dumps(made))",
+        ("{list}\nmade['app/calc.py']['lines']['app.calc.x_over__mutmut_99'] = [10, 10]\nprint(json.dumps(made))",
          "so some have no verdict"),
+        ("{list}\nmade['app/calc.py']['spans']['app.calc.x_over__mutmut_1'] = [1, 0, 1, 2]\nprint(json.dumps(made))",
+         "mutmut generated different mutants"),
     ],
 )
 def test_a_list_mutmut_cannot_give_or_does_not_run_is_red(
