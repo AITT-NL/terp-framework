@@ -161,14 +161,28 @@ def _engine_options(database_url: str) -> dict[str, object]:
     return options
 
 
-def _enable_sqlite_references(connection: sqlite3.Connection, _record: object) -> None:
-    """SQLite ignores the foreign key pragma inside a transaction."""
+def _outside_a_transaction(connection: sqlite3.Connection, pragma: str) -> None:
+    """Inside a transaction SQLite ignores the foreign key pragma, and refuses the synchronous one."""
     previous = connection.autocommit
     try:
         connection.autocommit = True
-        connection.execute("PRAGMA foreign_keys=ON").close()
+        connection.execute(pragma).close()
     finally:
         connection.autocommit = previous
+
+
+def _enable_sqlite_references(connection: sqlite3.Connection, _record: object) -> None:
+    _outside_a_transaction(connection, "PRAGMA foreign_keys=ON")
+
+
+def _do_not_wait_for_the_disk(connection: sqlite3.Connection, _record: object) -> None:
+    """For a database that goes away with its test: what a power cut would lose, nobody reads.
+
+    Without it every commit waits until the disk confirms the write. A suite with a database
+    per test then spends most of its time waiting, and a mutation check runs that suite once
+    for each mutant.
+    """
+    _outside_a_transaction(connection, "PRAGMA synchronous=OFF")
 
 
 def _build(url: str, **options: Any) -> Engine:
@@ -235,6 +249,8 @@ def _isolated_test_engine(url: str) -> Iterator[Engine]:
     global _engine
     previous = _engine
     isolated = _build(url)
+    if isolated.dialect.name == "sqlite":
+        event.listen(isolated, "connect", _do_not_wait_for_the_disk)
     _engine = isolated
     try:
         yield isolated
