@@ -98,22 +98,25 @@ def test_a_partial_or_duplicate_run_cannot_pass(
 def test_refresh_writes_only_the_slowest_tests(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    ids = [str(n) for n in range(52)]
-    for shard in (0, 1):
+    for shard in (0, 1, 2, 3):
+        ids = [str(n) for n in range(52)] + [f"only-{shard // 2}"]
         directory = tmp_path / str(shard)
         directory.mkdir()
         (directory / "collected.json").write_text(json.dumps(ids), encoding="utf-8")
-        times = [[test, int(test) + 0.1] for test in ids[shard::2]]
+        times = [[ids[n], n + 0.1] for n in range(shard % 2, len(ids), 2)]
         (directory / "finished.json").write_text(json.dumps(times), encoding="utf-8")
     output = tmp_path / "gate-durations.json"
+    monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(
-        sys,
-        "argv",
-        ["check", str(tmp_path / "0"), str(tmp_path / "1"), "--timings", str(output)],
+        sys, "argv", ["check", "0", "1", "--timings", "2", "3", str(output)]
     )
     runpy.run_path(check_gate_shards.__file__, run_name="__main__")
     sample = json.loads(output.read_text(encoding="utf-8"))
-    assert sample == {test: int(test) for test in ids[2:]}
+    assert sample == {
+        **{str(n): 2 * n for n in range(4, 52)},
+        "only-0": 52,
+        "only-1": 52,
+    }
 
 
 @pytest.mark.parametrize(

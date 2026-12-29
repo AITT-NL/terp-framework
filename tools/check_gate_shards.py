@@ -1,7 +1,6 @@
 """Require two shards of the same suite that together ran every test once.
 
-To refresh the timing sample, download both gate artifacts from one successful run and run
-`python3 tools/check_gate_shards.py gate-1 gate-2 --timings tools/gate-durations.json`.
+To refresh the timing sample, include the two oldest-interpreter shards (CONTRIBUTING.md).
 Keep just the slowest tests, rounded to seconds, so the file stays small as the suite grows.
 """
 
@@ -41,13 +40,20 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("first", type=Path)
     parser.add_argument("second", type=Path)
-    parser.add_argument("--timings", type=Path)
+    parser.add_argument(
+        "--timings", type=Path, nargs=3, metavar=("LOWER_1", "LOWER_2", "OUTPUT")
+    )
     args = parser.parse_args()
     seconds = check(args.first, args.second)
     if args.timings:
-        slowest = Counter(seconds).most_common(50)
+        lower_1, lower_2, output = args.timings
+        # A few parameter IDs are interpreter-specific. Verify each pair independently,
+        # then weight a test by the total time spent on it across both interpreters.
+        total = Counter(seconds)
+        total.update(check(lower_1, lower_2))
+        slowest = total.most_common(50)
         sample = {nodeid: max(1, round(duration)) for nodeid, duration in slowest}
-        args.timings.write_text(
+        output.write_text(
             json.dumps(sample, indent=2, sort_keys=True) + "\n", encoding="utf-8"
         )
 

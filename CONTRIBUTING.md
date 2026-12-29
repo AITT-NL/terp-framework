@@ -66,9 +66,12 @@ The `gate` check also combines both Python 3.15 coverage files before applying t
 Local and release runs keep the commands above.
 
 New tests join the split automatically. If the two runners consistently finish far apart,
-download the `gate-1` and `gate-2` artifacts of one successful run into separate directories
-of those names. Run `python3 tools/check_gate_shards.py gate-1 gate-2 --timings tools/gate-durations.json`
-to refresh the 50 slowest test timings and review the diff.
+download the four shard artifacts of one successful run into directories of the same
+names. Refresh the 50 slowest timings across both interpreters and review the diff.
+
+```bash
+python3 tools/check_gate_shards.py gate-1 gate-2 --timings lower-bound-1 lower-bound-2 tools/gate-durations.json
+```
 
 A few expectations that save a review round:
 
