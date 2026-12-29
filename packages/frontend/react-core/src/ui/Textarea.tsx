@@ -1,6 +1,8 @@
+import { useId } from "react";
 import type { TextareaHTMLAttributes } from "react";
 
 import { injectTerpStyles } from "../styles";
+import { controlId } from "./controlId";
 
 injectTerpStyles();
 
@@ -12,5 +14,6 @@ export type TextareaProps = TextareaHTMLAttributes<HTMLTextAreaElement>;
  * line height and block padding multiline copy needs (ADR 0094).
  */
 export function Textarea(props: TextareaProps) {
-  return <textarea data-terp="input" {...props} />;
+  const id = controlId(props, useId());
+  return <textarea data-terp="input" {...props} id={id} />;
 }

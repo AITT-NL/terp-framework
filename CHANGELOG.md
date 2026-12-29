@@ -41,6 +41,10 @@ decision, 0001 onwards.
 
 ### Fixed
 
+- **Chrome no longer warns about missing identifiers on `Input`, `Select`, `Textarea` and
+  `Combobox`.** When both `id` and `name` are missing or empty, these controls now get a
+  unique ID that stays the same across renders. This leaves submitted form data unchanged.
+
 - HTTP 405 responses now include HEAD in Allow for GET routes on FastAPI 0.170 and later. An application that refuses HEAD itself keeps its own response.
 
 - **`frontend-screens` keeps the correct HTTP status when requests overlap.** If a second
