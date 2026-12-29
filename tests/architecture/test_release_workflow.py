@@ -19,8 +19,10 @@ checked-in workflow to that contract.
 
 from __future__ import annotations
 
+import os
 import pathlib
 import re
+import subprocess
 
 import yaml
 
@@ -82,89 +84,74 @@ def test_workflow_triggers_on_tag_and_manual_dispatch() -> None:
 
 def test_tag_version_check_is_push_only() -> None:
     """A manual dispatch has no tag, so the tag-vs-version guard must not run."""
-    verify = _workflow()["jobs"]["verify"]
-    assert _step(verify, "Tag matches the lockstep version")["if"] == _PUSH_ONLY
+    preflight = _workflow()["jobs"]["preflight"]
+    assert _step(preflight, "Tag matches the lockstep version")["if"] == _PUSH_ONLY
 
 
 def test_a_release_note_left_in_its_file_stops_the_release_before_it_publishes() -> None:
     """ADR 0286: between releases a note waits in ``changelog.d``, so only a tag is refused over
     one. The manual dispatch backfills one package from ``main``, where notes may wait. The
     refusal comes before the gate and every publish job, while the version can be tagged again."""
-    verify = _workflow()["jobs"]["verify"]
+    preflight = _workflow()["jobs"]["preflight"]
     name = "Every release note is in the changelog"
-    step = _step(verify, name)
+    step = _step(preflight, name)
     assert step["if"] == _PUSH_ONLY
     assert step["run"] == "uv run python tools/release_notes.py check-release"
-    names = [s.get("name") for s in verify["steps"]]
+    names = [s.get("name") for s in preflight["steps"]]
     assert names.index(name) == names.index("Tag matches the lockstep version") + 1
 
 
 def test_the_pypi_project_preflight_runs_before_any_upload_and_only_on_a_tag() -> None:
     """A distribution with no PyPI project must be refused, not discovered mid-upload.
 
-    Two halves, and both matter. The check has to sit in ``verify`` — which
-    every publish job depends on — because the refusal is only worth anything
-    before the first artifact goes up; 0.19.0 published five distributions and
-    then stopped on a sixth that had no project. And it has to be push-only,
-    because the manual per-package dispatch is the documented way to *create*
-    that project: guarding the dispatch would refuse the fix it recommends.
+    Manual dispatch is how a release manager creates the project, so that path
+    must remain available before the project exists.
     """
-    verify = _workflow()["jobs"]["verify"]
-    preflight = _step(verify, "Every distribution has a PyPI project")
-
-    assert preflight["if"] == _PUSH_ONLY
-    assert "tools/check_pypi_projects.py" in preflight["run"]
-
-    # Before the gate, so a release that cannot publish fails in seconds rather
-    # than after the full suite has run on both stacks.
-    names = [step.get("name") for step in verify["steps"]]
-    assert names.index("Every distribution has a PyPI project") < names.index("Run the gate")
+    preflight = _workflow()["jobs"]["preflight"]
+    step = _step(preflight, "Every distribution has a PyPI project")
+    assert step["if"] == _PUSH_ONLY
+    assert "tools/check_pypi_projects.py" in step["run"]
 
 
 def test_a_template_history_the_push_would_refuse_stops_the_release_before_it_publishes() -> None:
     """ADR 0237: ``publish-template`` pushes without force, once PyPI holds the version, and a
-    version PyPI holds cannot be tagged again. So ``verify``, which every publish job waits for,
+    version PyPI holds cannot be tagged again. So ``preflight``, which both suites wait for,
     asks the template repository first. It reads the release's whole history, because the check
     walks its first parents, and runs on a tag only, as ``publish-template`` does."""
-    verify = _workflow()["jobs"]["verify"]
+    preflight = _workflow()["jobs"]["preflight"]
     name = "The template history extends what the template repository holds"
-    step = _step(verify, name)
+    step = _step(preflight, name)
 
     assert step["if"] == _PUSH_ONLY
     assert step["run"] == (
         'uv run python tools/check_template_history.py --repository "$TEMPLATE_REPOSITORY" --tag "$GITHUB_REF_NAME"'
     )
-    checkout = next(s for s in verify["steps"] if s.get("uses", "").startswith("actions/checkout@"))
+    checkout = next(s for s in preflight["steps"] if s.get("uses", "").startswith("actions/checkout@"))
     assert checkout["with"] == {"persist-credentials": False, "fetch-depth": 0}
-    names = [s.get("name") for s in verify["steps"]]
-    assert names.index(name) < names.index("Run the gate"), "a release that cannot publish fails in seconds"
 
 
 def test_a_release_ships_only_against_a_published_contracts_release() -> None:
     """``terp-cli`` depends on ``terp-spec`` at run time and the contracts are released by
     their own tag (ADR 0235), so the platform release asks both registries for the pinned
     release before anything is uploaded, on a tag and on a dispatch alike."""
-    verify = _workflow()["jobs"]["verify"]
-    check = _step(verify, "The pinned contracts release is published")
+    preflight = _workflow()["jobs"]["preflight"]
+    check = _step(preflight, "The pinned contracts release is published")
     assert "if" not in check, "a backfilled terp-cli needs the published contracts as much"
     assert "tools/check_spec_published.py" in check["run"]
-    names = [step.get("name") for step in verify["steps"]]
-    assert names.index("The pinned contracts release is published") < names.index("Run the gate")
 
 
 def test_a_release_ships_the_contracts_bytes_its_gate_tested() -> None:
     """The gate tests the framework against the contracts in the tree, and an app installs
     the published release: ``check_spec_shipped`` holds them to the same bytes, beside the
     check that the release exists, on both events."""
-    verify = _workflow()["jobs"]["verify"]
-    check = _step(verify, "The pinned contracts release ships the tree's bytes")
+    preflight = _workflow()["jobs"]["preflight"]
+    check = _step(preflight, "The pinned contracts release ships the tree's bytes")
     assert "if" not in check
     assert check["run"].endswith("python tools/check_spec_shipped.py packages/spec")
-    names = [step.get("name") for step in verify["steps"]]
+    names = [step.get("name") for step in preflight["steps"]]
     assert (
         names.index("The pinned contracts release is published")
         < names.index("The pinned contracts release ships the tree's bytes")
-        < names.index("Run the gate")
     )
 
 
@@ -186,12 +173,89 @@ def test_the_lockstep_release_never_publishes_the_contracts() -> None:
 def test_manual_publish_is_default_branch_only() -> None:
     """The trusted-publishing identity does not pin the selected Git ref, so the
     workflow must refuse dispatches from anything except the repository default."""
-    verify = _workflow()["jobs"]["verify"]
-    guard = _step(verify, "Manual publish uses the default branch")
+    preflight = _workflow()["jobs"]["preflight"]
+    guard = _step(preflight, "Manual publish uses the default branch")
     assert guard["if"] == _DISPATCH_ONLY
     assert "github.event.repository.default_branch" in guard["env"]["DEFAULT_BRANCH"]
     assert "GITHUB_REF_NAME" in guard["run"]
     assert "DEFAULT_BRANCH" in guard["run"]
+
+
+def test_release_suites_run_in_parallel_only_after_preflight() -> None:
+    jobs = _workflow()["jobs"]
+    for name in ("verify-python", "verify-frontend"):
+        assert jobs[name]["needs"] == "preflight"
+        assert "if" not in jobs[name], "both suites must run on tags and manual dispatch"
+
+    for name in ("verify-python", "verify-frontend", "verify"):
+        assert all("if" not in step for step in jobs[name]["steps"]), "verification steps must run on both events"
+
+    frontend = jobs["verify-frontend"]
+    commands = [s["run"] for s in frontend["steps"] if "run" in s]
+    assert commands[0] == "npm ci"
+    checks = _step(frontend, "Frontend checks (typecheck + tests + boundary lint + build)")["run"]
+    assert commands[1] == checks
+    for target in (
+        "@terpjs/contract typecheck", "@terpjs/react-core typecheck", "@terpjs/react-core test",
+        "@terpjs/eslint-boundaries test", "@terpjs/conformance build",
+        "@terpjs-example/frontend typecheck", "@terpjs-example/frontend lint", "@terpjs-example/frontend build",
+    ):
+        assert f"npm run -w {target}" in checks
+
+
+def test_release_verification_has_no_publish_permissions_or_shared_caches() -> None:
+    workflow = _workflow()
+    assert workflow["permissions"] == {"contents": "read"}
+    for name in ("preflight", "verify-python", "verify-frontend", "verify"):
+        job = workflow["jobs"][name]
+        assert "environment" not in job and "permissions" not in job
+        assert "continue-on-error" not in job
+        for step in job["steps"]:
+            assert "continue-on-error" not in step
+            action = step.get("uses", "").split("@")[0]
+            assert action != "actions/cache"
+            if action == "actions/checkout":
+                assert step["with"]["persist-credentials"] is False
+            if action == "astral-sh/setup-uv":
+                assert step["with"]["enable-cache"] is False
+            if action == "actions/setup-node":
+                assert "cache" not in step["with"]
+                assert step["with"]["package-manager-cache"] is False
+
+
+def test_release_uses_the_same_shards_and_coverage_checks_as_ci() -> None:
+    ci = yaml.safe_load(_WORKFLOW.with_name("ci.yml").read_text(encoding="utf-8"))["jobs"]
+    jobs = _workflow()["jobs"]
+    shard, gate = jobs["verify-python"], jobs["verify"]
+    for field in ("strategy", "services", "env"):
+        assert shard[field] == ci["gate-shard"][field]
+    assert _step(shard, "Run a shard under coverage") == _step(ci["gate-shard"], "Run a shard under coverage")
+    assert gate["env"] == ci["gate"]["env"]
+    for name in ("Every test finished exactly once", "Require 100% coverage across both shards"):
+        assert _step(gate, name) == _step(ci["gate"], name)
+    # The release reads just this run's two artifacts. Never fetch PR results.
+    (upload,) = [s for s in shard["steps"] if s.get("uses", "").startswith("actions/upload-artifact@")]
+    assert upload["with"]["name"] == "gate-${{ matrix.shard }}"
+    assert upload["with"]["path"] == "${{ runner.temp }}/results/"
+    assert upload["with"]["if-no-files-found"] == "error"
+    assert upload["with"]["overwrite"] is True
+    (download,) = [s for s in gate["steps"] if s.get("uses", "").startswith("actions/download-artifact@")]
+    assert download["with"] == {"pattern": "gate-*", "path": "${{ runner.temp }}/shards"}
+
+
+def test_verify_rejects_any_unsuccessful_prerequisite_before_reading_artifacts() -> None:
+    verify = _workflow()["jobs"]["verify"]
+    assert set(verify["needs"]) == {"preflight", "verify-python", "verify-frontend"}
+    assert verify["if"] == "always()"
+    guard = verify["steps"][0]
+    assert set(guard["env"].values()) == {"${{ needs." + name + ".result }}" for name in verify["needs"]}
+    success = dict.fromkeys(guard["env"], "success")
+    for key in success:
+        for outcome in ("success", "failure", "cancelled", "skipped"):
+            result = subprocess.run(
+                ["bash", "-ec", guard["run"]], env={**os.environ, **success, key: outcome}
+            )
+            assert (result.returncode == 0) == (outcome == "success"), (key, outcome)
 
 
 def test_pypi_job_runs_on_both_events_via_trusted_publishing() -> None:

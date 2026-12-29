@@ -63,28 +63,12 @@ env:
   TEMPLATE_REPOSITORY: AITT-NL/terp-template
 
 jobs:
-  # The tag only releases what the gate has already proven — BOTH stacks: the
-  # Python gate and the frontend checks run here, and every publish job needs
-  # this verify. An npm package can never publish from a tag whose frontend
-  # suite was not green at that tag.
-  verify:
+  # Reject an invalid tag or manual dispatch before starting either suite.
+  # Release jobs never restore caches that a pull request could have written.
+  preflight:
     runs-on: ubuntu-latest
-    # The same real PostgreSQL custody paths are measured by ci.yml's coverage gate.
-    services:
-      postgres:
-        image: postgres:17
-        env:
-          POSTGRES_PASSWORD: terp
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
     env:
       UV_PYTHON: "3.15"
-      TERP_TEST_POSTGRES_URL: postgresql+psycopg://postgres:terp@localhost:5432/postgres
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -93,11 +77,6 @@ jobs:
           fetch-depth: 0
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          # A release restores no cache. ci.yml and frontend.yml run on a
-          # pull request and write these same scopes, so a restored cache is an
-          # input to a published artifact that a pull request can influence
-          # (zizmor: cache-poisoning). Building from scratch costs minutes;
-          # this is the one pipeline where that is the cheaper side.
           enable-cache: false
       - run: uv python install 3.15
       - name: Manual publish uses the default branch
@@ -154,25 +133,74 @@ jobs:
         # installs the published release: under one version they must be the same bytes.
         run: uv run python tools/check_spec_shipped.py packages/spec
 
-      - name: Run the gate
-        # See ci.yml: coverage starts before pytest loads its entry-point plugins, and a
-        # missing Docker engine fails the gate rather than skipping the test that needs one.
+  verify-python:
+    needs: preflight
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    runs-on: ubuntu-latest
+    # Each shard needs its own PostgreSQL server for the custody tests.
+    services:
+      postgres:
+        image: postgres:17
         env:
+          POSTGRES_PASSWORD: terp
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      UV_PYTHON: "3.15"
+      TERP_TEST_POSTGRES_URL: postgresql+psycopg://postgres:terp@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+
+      - name: Set up Python
+        run: uv python install 3.15
+
+      - name: Run a shard under coverage
+        env:
+          SHARD: ${{ matrix.shard }}
+          # This runner has a Docker engine, and one test holds the .dockerignore matcher to
+          # the engine's own builder: here a missing engine fails it instead of skipping it.
           TERP_REQUIRE_DOCKER_ENGINE: "1"
         run: |
-          uv run coverage run -m pytest -n auto
+          uv run coverage run -m pytest -n auto --maxschedchunk=16 \
+            -p tools.gate_shards --gate-shard "$SHARD" --gate-results "$RUNNER_TEMP/results"
           uv run coverage combine
-          uv run coverage report
+          # Upload a visible file. Hidden files are left out by default.
+          mv .coverage "$RUNNER_TEMP/results/coverage"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gate-${{ matrix.shard }}
+          path: ${{ runner.temp }}/results/
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
+  verify-frontend:
+    needs: preflight
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        # zizmor: ignore[cache-poisoning] this SHA is v4.4.0, which caches only
-        # when a `cache:` input asks for it — removed just above.
         with:
           node-version: "22"
-          # A release restores no cache. ci.yml and frontend.yml run on a
-          # pull request and write these same scopes, so a restored cache is an
-          # input to a published artifact that a pull request can influence
-          # (zizmor: cache-poisoning). Building from scratch costs minutes;
-          # this is the one pipeline where that is the cheaper side.
+          package-manager-cache: false
       - run: npm ci
       - name: Frontend checks (typecheck + tests + boundary lint + build)
         run: |
@@ -187,6 +215,49 @@ jobs:
           npm run -w @terpjs-example/frontend typecheck
           npm run -w @terpjs-example/frontend lint
           npm run -w @terpjs-example/frontend build
+
+  # All publishing paths depend on this job. Reject skipped or cancelled jobs
+  # before reading the two shards from this workflow run.
+  verify:
+    needs: [preflight, verify-python, verify-frontend]
+    if: always()
+    runs-on: ubuntu-latest
+    env:
+      UV_PYTHON: "3.15"
+    steps:
+      - name: Require successful preflight, Python shards and frontend checks
+        env:
+          PREFLIGHT: ${{ needs.preflight.result }}
+          PYTHON_RESULT: ${{ needs.verify-python.result }}
+          FRONTEND: ${{ needs.verify-frontend.result }}
+        run: |
+          test "$PREFLIGHT" = success
+          test "$PYTHON_RESULT" = success
+          test "$FRONTEND" = success
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: gate-*
+          path: ${{ runner.temp }}/shards
+
+      - name: Every test finished exactly once
+        run: python3 tools/check_gate_shards.py "$RUNNER_TEMP/shards/gate-1" "$RUNNER_TEMP/shards/gate-2"
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+
+      - name: Require 100% coverage across both shards
+        # Combine one at a time so an unreadable input cannot be masked by a good one.
+        run: |
+          uv python install 3.15
+          uv run coverage combine "$RUNNER_TEMP/shards/gate-1/coverage"
+          uv run coverage combine --append "$RUNNER_TEMP/shards/gate-2/coverage"
+          uv run coverage report
 
   # Building executes package-controlled build backends and dependencies, so it
   # MUST stay outside the OIDC-privileged publisher job. The resulting immutable
@@ -501,7 +572,7 @@ jobs:
   # commit for each change to template/ along the release's first-parent line, and every
   # release's tag on template/ as of that tag. The synthesis is deterministic, so a release whose
   # first-parent line passes through what was published reproduces that history as a prefix, and
-  # its push is a fast-forward that leaves every tag already there where it was. verify refuses
+  # its push is a fast-forward that leaves every tag already there where it was. Preflight refuses
   # any other release before anything publishes, and the push refuses anything else, never
   # forcing.
   #

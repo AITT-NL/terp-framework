@@ -63,10 +63,12 @@ terp fmt             # formats the files YOU touched; formatting is not gated
 The framework's `ci.yml` runs the suite on two runners per interpreter. Each required
 check compares the tests that finished on both runners with the full pytest collection.
 The `gate` check also combines both Python 3.15 coverage files before applying the 100% bar.
-Local and release runs keep the commands above.
+The release workflow uses the same two Python 3.15 shards alongside its frontend checks.
+Its `verify` job checks the test counts and combined coverage before anything can publish.
+For a local run on one machine, use the commands above.
 
 New tests join the split automatically. If the two runners consistently finish far apart,
-download the four shard artifacts of one successful run into directories of the same
+download the four shard artifacts of one successful `ci.yml` run into directories of the same
 names. Refresh the 50 slowest timings across both interpreters and review the diff.
 
 ```bash

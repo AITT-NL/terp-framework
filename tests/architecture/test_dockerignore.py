@@ -31,7 +31,7 @@ REQUIRE_ENV = "TERP_REQUIRE_DOCKER_ENGINE"
 _SUITE_STEPS = (
     ("ci.yml", "Run a shard under coverage"),
     ("ci.yml", "Run a shard on the oldest supported interpreter"),
-    ("release.yml", "Run the gate"),
+    ("release.yml", "Run a shard under coverage"),
 )
 
 

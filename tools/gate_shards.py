@@ -1,7 +1,7 @@
 """Split the framework's pytest collection across two CI runners, each running xdist.
 
-Only the two matrices in ci.yml load this plugin. The timing sample is a hint, never a
-list of tests to run. To refresh it, see tools/check_gate_shards.py.
+The Python matrices in ci.yml and release.yml load this plugin. Test collection decides
+what to run. To refresh the timing sample, see tools/check_gate_shards.py.
 """
 
 import json
