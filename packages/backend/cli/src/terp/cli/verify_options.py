@@ -46,3 +46,43 @@ def verify_options(declared: dict) -> dict:
     if problem := pinned_problem(table.get("pinned")):
         raise declaration_error(problem)
     return table
+
+
+def add_verify_parsers(subcommands, profiles):
+    """Keep the partial CI command separate from whole-profile and assurance output."""
+    from terp.cli.frontend_mutation_parts import add_parts_parser
+
+    add_parts_parser(subcommands)
+    verify_parser = subcommands.add_parser(
+        "verify",
+        help="Run the project's whole verification profile (the one-command gate)",
+    )
+    verify_parser.add_argument(
+        "--profile",
+        choices=profiles,
+        default="quick",
+        help="Which checks run: quick (static checks, and every read opened once), full (+ tests, AppSec "
+        "baseline, build), release (+ docs drift, conformance; default: quick)",
+    )
+    verify_parser.add_argument("--root", default=".", help="Project root (default: .)")
+    verify_parser.add_argument(
+        "--only",
+        action="append",
+        default=[],
+        metavar="CHECK",
+        help="Run only the named check(s) of the profile (repeatable) — the seam a "
+        "driving tool uses for change-scoped reruns",
+    )
+    verify_parser.add_argument(
+        "--list",
+        action="store_true",
+        help="Print the profile's check manifest without running anything",
+    )
+    verify_parser.add_argument(
+        "--format",
+        choices=("text", "json", "assurance"),
+        default="text",
+        help="Output format: text (human), json (the terp_verify envelope), or "
+        "assurance (the release-assurance claim, assurance-profile.schema.json; "
+        "requires --profile release; default: text)",
+    )

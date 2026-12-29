@@ -41,7 +41,9 @@ _OUTWARD = {
 }
 
 
-@dataclass
+# Overlapping requests can have identical fields. Removing one from _open_answers
+# must match its own record even when the requests finish in reverse order.
+@dataclass(eq=False)
 class Answer:
     """What one request came to: an HTTP answer, an error, or neither within the time."""
 

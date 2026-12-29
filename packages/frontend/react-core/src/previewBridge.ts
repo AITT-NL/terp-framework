@@ -31,13 +31,12 @@
  * there IS an embedder — open the app in a tab and `window.parent` is the app itself, so a reply
  * addressed there talks to nobody while looking like it worked.
  *
- * **Three things leave, and they are named exhaustively.** A reply carries `data-terp` markers,
- * element tag names, and the route path the page is on. Never text, never values, never
- * attributes — nothing an app renders data into. An app under development is an app with real
- * data in it, and a channel that could read the page would be a way out for that data, dev-only
- * or not.
+ * **What leaves.** A reply carries `data-terp` markers, element tag names and the route path.
+ * A tool may also request two bounded numbers for repeated form controls, their position and
+ * count. No rendered text, control values or arbitrary attributes leave the app. A development
+ * preview can contain real data.
  *
- * The route path is the one of the three that is not purely structural, and it is listed rather
+ * The route path is the one item that is not purely structural, and it is listed rather
  * than glossed: `/records/42` carries an identifier. It is sent because "which component" is not
  * a useful answer without "on which screen", it is the same string already visible in the address
  * bar of the frame the asker is displaying, and it is bounded below. An earlier version of this
@@ -81,6 +80,8 @@ export interface PreviewBridgeSelection {
   readonly path: readonly PreviewBridgeStep[];
   /** The route the preview is on, so a tool can say where the component was found. */
   readonly path_name: string;
+  /** One-based DOM position among same-tag controls in this form, only on request. */
+  readonly control_position?: { readonly index: number; readonly count: number };
 }
 
 /**
@@ -116,6 +117,7 @@ interface Incoming {
   protocol?: unknown;
   kind?: unknown;
   on?: unknown;
+  include_control_position?: unknown;
 }
 
 function isIncoming(data: unknown): data is Incoming & { protocol: string; kind: string } {
@@ -145,6 +147,26 @@ function markerPath(element: Element | null): PreviewBridgeStep[] {
     }
   }
   return path;
+}
+
+// Count same-tag controls in DOM order only in a flat Stack of Fields. A mixed
+// layout could give a misleading ordinal if we silently skipped an unmarked peer.
+// Read marker structure alone. In particular never inspect field names, labels or values.
+function controlPosition(target: Element) {
+  const tag = target.tagName.toLowerCase();
+  if (!["input", "select", "textarea"].includes(tag)) return;
+  const form = target.closest("form");
+  if (form?.getAttribute("data-terp") !== "stack") return;
+  const controls = form.getElementsByTagName(tag);
+  if (controls.length < 2 || controls.length > 64) return;
+  const peers = Array.from(controls);
+  const wrapped =
+    ':scope > div[data-terp="field"] > label[data-terp="field-label"] > ' +
+    `span[data-terp="field-body"] > ${tag}[data-terp="input"]`;
+  if (form.querySelectorAll(wrapped).length !== peers.length) return;
+  const index = peers.indexOf(target);
+  if (index < 0) return;
+  return { index: index + 1, count: peers.length };
 }
 
 /** The nearest ancestor that a sanctioned component stamped, including *element* itself. */
@@ -185,7 +207,8 @@ export function installPreviewBridge(): () => void {
    * as a boolean first, which left a `if (asker === null) return` in `reply` that no test could
    * reach — dead defensive code in the one module where dead code is least welcome.
    */
-  let selecting: { origin: string; window: MessageEventSource } | null = null;
+  type Picker = { origin: string; window: MessageEventSource; includePosition: boolean };
+  let selecting: Picker | null = null;
   let highlighted: Element | null = null;
 
   const reply = (to: { origin: string; window: MessageEventSource }, message: object) => {
@@ -220,16 +243,18 @@ export function installPreviewBridge(): () => void {
     event.stopPropagation();
     const target = nearestMarked(event.target as Element | null);
     if (target === null) return;
+    const position = to.includePosition ? controlPosition(target) : undefined;
     reply(to, {
       kind: "selected",
       selection: {
         path: markerPath(target),
+        ...(position && { control_position: position }),
         path_name: window.location.pathname.slice(0, MAX_PATH_NAME),
       } satisfies PreviewBridgeSelection,
     });
   };
 
-  const setSelecting = (to: { origin: string; window: MessageEventSource } | null) => {
+  const setSelecting = (to: Picker | null) => {
     selecting = to;
     if (to === null) clearHighlight();
     if (to !== null && document.getElementById(STYLE_ID) === null) {
@@ -258,7 +283,11 @@ export function installPreviewBridge(): () => void {
       return;
     }
     if (event.data.kind === "select") {
-      setSelecting(event.data.on === true ? asker : null);
+      setSelecting(
+        event.data.on === true
+          ? { ...asker, includePosition: event.data.include_control_position === true }
+          : null,
+      );
       return;
     }
   };

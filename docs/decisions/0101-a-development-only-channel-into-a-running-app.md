@@ -68,10 +68,27 @@ answer. `window.parent` is the embedder only when there IS an embedder; open the
 worked. Keeping the sender also means a second document on the *same* origin — a tool's own popup
 beside its preview — cannot drive a conversation it did not start.
 
-### 3. Three things leave, and they are named exhaustively
+### 3. The reply carries a bounded description of the selected component
 
-A reply carries `data-terp` markers, element tag names, and the route path the page is on. No
-text, no values, no attributes, nothing an app renders data into.
+A reply carries `data-terp` markers, element tag names and the route path the page is on.
+Rendered text, field values and arbitrary attributes stay inside the app.
+
+**Amended 28 December 2026.** The same form may have two fields with identical marker
+chains and tags. A tool can set `include_control_position: true` on a `select` request.
+For a click on a repeated input, select or text area, the selection can then include
+`control_position` with a one-based `index` and a `count` of 2 to 64. This counts only
+that HTML tag in the nearest form, in DOM order when clicked. Each peer must be a
+marked control directly inside the usual Field wrappers of a Stack form. If any peer
+does not fit that structure, the position is omitted. No text or value is needed.
+
+This reveals how many such controls the form currently renders, which may depend on
+application state. The bounds and flat form restriction limit that information. The
+position describes this render only. A tool must allow for a different order in source
+or a later render. It cannot treat a position as a persistent field identity.
+
+The flag applies to one selection mode. Older tools get exactly their original reply.
+Older apps ignore the flag. The extension adds no message kind and both sides can
+continue to use `terp.preview.1` when the position is absent.
 
 The route path is listed rather than glossed. This section said *"structure, never content"* and
 sent it anyway, which is not true of `/records/42`: a route path carries an identifier. It is sent

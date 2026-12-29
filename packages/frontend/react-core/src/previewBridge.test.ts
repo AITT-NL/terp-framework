@@ -171,7 +171,7 @@ describe("the preview bridge", () => {
     ]);
   });
 
-  it("carries markers, tags and the route, and nothing else at all", () => {
+  it("carries only markers, tags and the route by default", () => {
     // The honesty boundary. An app under development is an app with real data in it, so a channel
     // that could read the page would be a way out for that data — dev-only or not.
     //
@@ -196,6 +196,82 @@ describe("the preview bridge", () => {
       "marker",
       "tag",
     ]);
+  });
+
+  function positionedPick(target: Element, include: unknown = true) {
+    hello();
+    deliver(
+      { protocol: PREVIEW_BRIDGE_PROTOCOL, kind: "select", on: true, include_control_position: include },
+      TOOL,
+    );
+    posted = [];
+    target.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    expect(posted).toHaveLength(1);
+    expect(posted[0]!.origin).toBe(TOOL);
+    return (posted[0]!.message as { selection: Record<string, unknown> }).selection;
+  }
+
+  function field(tag: string) {
+    return `<div data-terp="field"><label data-terp="field-label">Private label
+      <span data-terp="field-body"><${tag} data-terp="input" name="private-name" value="private-value">
+      ${tag === "input" ? "" : `</${tag}>`}</span></label></div>`;
+  }
+
+  it.each(["input", "select", "textarea"])("numbers only sibling %s controls in the picked form", (tag) => {
+    const other = tag === "input" ? "select" : "input";
+    document.body.innerHTML = `<form data-terp="stack">${field(tag)}</form>
+      <form data-terp="stack">${field(tag)}${field(other)}${field(tag)}</form>`;
+    const controls = document.forms[1]!.querySelectorAll(tag);
+    const selection = positionedPick(controls[1]!);
+    expect(selection).toEqual({
+      path: [
+        { marker: "input", tag },
+        { marker: "field-body", tag: "span" },
+        { marker: "field-label", tag: "label" },
+        { marker: "field", tag: "div" },
+        { marker: "stack", tag: "form" },
+      ],
+      path_name: window.location.pathname,
+      control_position: { index: 2, count: 2 },
+    });
+    expect(positionedPick(controls[0]!)).toHaveProperty("control_position", { index: 1, count: 2 });
+    expect(positionedPick(document.forms[1]!.querySelector(other)!)).not.toHaveProperty("control_position");
+    const form = document.forms[1]!;
+    form.prepend(form.lastElementChild!);
+    expect(positionedPick(controls[1]!)).toHaveProperty("control_position", { index: 1, count: 2 });
+  });
+
+  it("only sends the position when the current selection request explicitly opts in", () => {
+    document.body.innerHTML = `<form data-terp="stack">${field("input").repeat(2)}</form>`;
+    const target = document.querySelector("input")!;
+    expect(positionedPick(target)).toHaveProperty("control_position");
+    for (const include of [false, "true", 1, null]) {
+      expect(Object.keys(positionedPick(target, include)).sort()).toEqual(["path", "path_name"]);
+    }
+    selectMode(true);
+    posted = [];
+    target.click();
+    expect(posted[0]!.message).not.toHaveProperty("selection.control_position");
+  });
+
+  it("omits a position for mixed structures, unmarked peers, missing forms and large groups", () => {
+    const first = field("input");
+    for (const body of [
+      first + first,
+      `<form>${first.repeat(2)}</form>`,
+      `<form data-terp="stack">${first}<input></form>`,
+      `<form data-terp="stack">${first}<section>${first}</section></form>`,
+      `<form data-terp="stack">${first.repeat(65)}</form>`,
+    ]) {
+      document.body.innerHTML = body;
+      expect(positionedPick(document.querySelector("input")!)).not.toHaveProperty("control_position");
+    }
+    document.body.innerHTML = `<form data-terp="stack">${first.repeat(64)}</form>`;
+    expect(positionedPick(document.querySelectorAll("input")[63]!)).toHaveProperty("control_position", {
+      index: 64,
+      count: 64,
+    });
+    expect(positionedPick(document.querySelector("label")!)).not.toHaveProperty("control_position");
   });
 
   it("drops a data-terp that is not shaped like a marker", () => {

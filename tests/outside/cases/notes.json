@@ -43,7 +43,7 @@
           "call": "PUT /api/v1/notes/<note 1>",
           "answer": {
             "status": 405,
-            "headers": {"allow": "DELETE, GET, PATCH"},
+            "headers": {"allow": "DELETE, GET, HEAD, PATCH"},
             "body": {"detail": "Method Not Allowed"}
           }
         }

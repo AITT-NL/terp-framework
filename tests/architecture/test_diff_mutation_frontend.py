@@ -46,6 +46,10 @@ if report:
     pathlib.Path(seen["jsonReporter"]["fileName"]).write_text(
         pathlib.Path(report).read_text(encoding="utf-8"), encoding="utf-8"
     )
+if os.environ.get("FAKE_STRYKER_COMMIT"):
+    import subprocess
+    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid",
+                    "-c", "commit.gpgsign=false", "commit", "-qm", "moving", "--allow-empty"], check=True)
 print(os.environ.get("FAKE_STRYKER_SAY", "stryker stand-in ran"))
 sys.exit(int(os.environ.get("FAKE_STRYKER_EXIT", "0")))
 """
@@ -532,6 +536,8 @@ def test_a_mutant_that_never_ends_or_crashes_its_tests_is_caught(status: str, re
 @pytest.mark.parametrize(
     ("status", "reason"),
     [
+        ("Killed", "Test timed out in 5000ms"),
+        ("Killed", "Hook timed out in 10000ms"),
         ("Timeout", None),  # Stryker's clock ran out, which it says nothing about
         ("RuntimeError", CRASHED.format("null (SIGKILL)")),  # the system out of memory
     ],
@@ -653,3 +659,185 @@ def test_terp_verify_runs_it_in_the_full_profile(tmp_path: pathlib.Path) -> None
     assert FRONTEND_DIFF_MUTATION not in PROFILES["quick"]
     code, report, _extra = run_named_check(FRONTEND_DIFF_MUTATION, tmp_path, "full", "note: ")
     assert (code, report) == (0, "no frontend/ - frontend-diff-mutation not applicable")
+
+
+def _parts(root: pathlib.Path, out: pathlib.Path, *mode: str, run: str = "example-1",
+           count: int = 2, code: int = 0) -> None:
+    from terp.cli import main
+
+    with pytest.raises(SystemExit) as exc:
+        main(["frontend-mutation", "--root", str(root), "--results", str(out),
+              "--run-id", run, "--parts", str(count), *mode])
+    assert exc.value.code == code
+
+
+def _committed(root: pathlib.Path, monkeypatch: pytest.MonkeyPatch, files: dict[str, str]) -> pathlib.Path:
+    _project(root)
+    monkeypatch.setenv("TERP_RULES_BASE_REF", _git(root, "rev-parse", "HEAD"))
+    _write(root, files)
+    _git(root, "add", "-A")
+    _git(root, "commit", "-qm", "change")
+    return root
+
+
+def test_parts_cover_whole_files_and_collect_only_the_complete_run(
+    tmp_path: pathlib.Path, stryker: _Stryker, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
+) -> None:
+    root = _committed(tmp_path / "app", monkeypatch, {
+        LIMITS: _source("killed"), "frontend/src/a.ts": "// start\n\n// end\n",
+        "frontend/src/b.ts": "// b\n", "frontend/src/empty.ts": "\n",
+        "frontend/src/a.test.ts": "test();\n",
+    })
+    out = tmp_path / "results"
+    stryker("killed")
+    _parts(root, out, "--part", "1")
+    assert stryker.seen()["config"]["mutate"] == [_at(root, LIMITS.removeprefix("frontend/"), "1-3")]
+    assert "part 1/2" in capsys.readouterr().out
+    _parts(root, out, "--collect", code=1)
+    stryker(_empty_report(tmp_path))
+    _parts(root, out, "--part", "2")
+    cfg = stryker.seen()["config"]
+    assert cfg["mutate"] == [_at(root, "src/a.ts", "1-3"), _at(root, "src/b.ts", "1-1")]
+    assert cfg["vitest"]["related"] is False and cfg["coverageAnalysis"] == "perTest"
+    stryker(None, exit_code=1)
+    _parts(root, out, "--collect")
+    assert "2 parts" in capsys.readouterr().out
+    _parts(root, out, "--collect", run="different", code=1)
+    _parts(root, out, "--collect", count=3, code=1)
+
+
+def test_survivor_in_one_part_prevents_collection_even_when_the_other_is_empty(
+    tmp_path: pathlib.Path, stryker: _Stryker, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
+) -> None:
+    root = _committed(tmp_path / "app", monkeypatch, {LIMITS: _source("unnoticed")})
+    out = tmp_path / "receipts"
+    _parts(root, out, "--part", "2")
+    assert not stryker.ran()
+    stryker("unnoticed")
+    _parts(root, out, "--part", "1", code=1)
+    assert "3 of 8 mutant(s)" in capsys.readouterr().out
+    assert (out / "part-1.txt").read_bytes() == b""
+    _parts(root, out, "--collect", code=1)
+    assert "part-1.txt" in capsys.readouterr().out
+
+
+def test_receipts_cannot_be_repeated_swapped_or_reused_on_another_commit(
+    tmp_path: pathlib.Path, stryker: _Stryker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = _committed(tmp_path / "app", monkeypatch, {LIMITS: _source("killed")})
+    out = tmp_path / "results"
+    stryker("killed")
+    _parts(root, out, "--part", "1")
+    _parts(root, out, "--part", "2")
+    _parts(root, out, "--part", "1", code=1)
+    extra = out / "extra"
+    extra.write_bytes(b"")
+    _parts(root, out, "--collect", code=1)
+    extra.unlink()
+    first, second = out / "part-1.txt", out / "part-2.txt"
+    original = second.read_bytes()
+    second.write_bytes(first.read_bytes())
+    _parts(root, out, "--collect", code=1)
+    second.write_bytes(original + b"\n")
+    _parts(root, out, "--collect", code=1)
+    second.write_bytes(original)
+    _parts(root, out, "--collect")
+    _git(root, "commit", "--allow-empty", "-qm", "same tree, different head")
+    _parts(root, out, "--collect", code=1)
+
+
+def test_comparison_base_and_checkout_must_match(
+    tmp_path: pathlib.Path, stryker: _Stryker, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
+) -> None:
+    root = _committed(tmp_path / "app", monkeypatch, {LIMITS: _source("killed")})
+    out = tmp_path / "results"
+    stryker("killed")
+    _parts(root, out, "--part", "1", count=1)
+    with monkeypatch.context() as m:
+        m.setenv("TERP_RULES_BASE_REF", _git(root, "rev-parse", "HEAD"))
+        _parts(root, out, "--collect", count=1, code=1)
+        m.delenv("TERP_RULES_BASE_REF")
+        _parts(root, tmp_path / "missing", "--part", "1", code=1)
+        assert "TERP_RULES_BASE_REF" in capsys.readouterr().out
+    _write(root, {"frontend/src/local.ts": "export const n = 1;\n"})
+    _parts(root, out, "--collect", count=1, code=1)
+    assert "clean checkout" in capsys.readouterr().out
+    _git(root, "add", "-A")
+    _parts(root, tmp_path / "staged", "--part", "1", code=1)
+    assert "clean checkout" in capsys.readouterr().out
+
+
+def test_change_during_part_cannot_emit_success(
+    tmp_path: pathlib.Path, stryker: _Stryker, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
+) -> None:
+    root = _committed(tmp_path / "app", monkeypatch, {LIMITS: _source("killed")})
+    out = tmp_path / "results"
+    stryker("killed")
+    monkeypatch.setenv("FAKE_STRYKER_COMMIT", "1")
+    _parts(root, out, "--part", "1", code=1)
+    assert "checkout changed" in capsys.readouterr().out
+    assert (out / "part-1.txt").read_bytes() == b""
+
+
+@pytest.mark.parametrize("data", [
+    {}, {"files": {"src/unexpected.ts": {"mutants": []}}}, {"files": {LIMITS.removeprefix("frontend/"): {}}},
+    {"files": {LIMITS.removeprefix("frontend/"): {"mutants": [{}]}}},
+])
+def test_an_unreadable_or_unexpected_report_cannot_finish_a_part(
+    tmp_path: pathlib.Path, stryker: _Stryker, monkeypatch: pytest.MonkeyPatch, data: dict
+) -> None:
+    root = _committed(tmp_path / "app", monkeypatch, {LIMITS: _source("killed")})
+    path = tmp_path / "report.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    stryker(path)
+    _parts(root, tmp_path / "out", "--part", "1", count=1, code=1)
+
+
+def test_invalid_part_requests_never_run_stryker(
+    tmp_path: pathlib.Path, stryker: _Stryker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = _committed(tmp_path / "app", monkeypatch, {LIMITS: _source("killed")})
+    out = tmp_path / "results"
+    for index, count in [(0, 2), (3, 2), (1, 257), (1, 0)]:
+        _parts(root, out, "--part", str(index), count=count, code=1)
+    _parts(root, out, "--part", "1", run=" ", code=1)
+    _parts(root, root / "receipts", "--part", "1", code=1)
+    _parts(root, out, "--part", "1", "--collect", code=2)
+    _parts(root, out, "--part", "1", "--format", "assurance", code=2)
+    _parts(root, out, code=2)
+    assert not stryker.ran()
+
+
+def test_equal_size_files_have_stable_parts_with_every_range_intact() -> None:
+    from terp.cli.diff_mutation_frontend import Change
+    from terp.cli.frontend_mutation_parts import _partition
+
+    lines = {"c.ts": {3, 5}, "a.ts": {1, 2}, "b.ts": {1, 9}, "d.ts": {8}}
+    for order in [lines, dict(reversed(lines.items()))]:
+        change = Change("base", order, order)
+        assert _partition(change, 2) == [["a.ts", "c.ts"], ["b.ts", "d.ts"]]
+        assert _partition(change, 5) == [["a.ts"], ["b.ts"], ["c.ts"], ["d.ts"], []]
+
+
+def test_another_project_in_the_same_checkout_cannot_supply_a_receipt(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
+) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q", "-b", "main")
+    _git(repo, "commit", "-qm", "base", "--allow-empty")
+    monkeypatch.setenv("TERP_RULES_BASE_REF", _git(repo, "rev-parse", "HEAD"))
+    _write(repo, {"first/readme": "one", "second/readme": "two"})
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-qm", "docs")
+    # A sibling output directory still dirties this checkout. Reject it before running a job.
+    _parts(repo / "first", repo / "out", "--part", "1", count=1, code=1)
+    assert "outside the checkout" in capsys.readouterr().out
+    assert not (repo / "out").exists()
+    out = tmp_path / "results"
+    _parts(repo / "first", out, "--part", "1", count=1)
+    _parts(repo / "second", out, "--collect", count=1, code=1)
+    _parts(repo / "first", out, "--collect", count=1)
+    _write(repo, {"second/readme": "edited"})
+    _parts(repo / "first", out, "--collect", count=1, code=1)
+    assert "clean checkout" in capsys.readouterr().out
