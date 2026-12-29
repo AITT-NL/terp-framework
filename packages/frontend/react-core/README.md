@@ -306,6 +306,10 @@ marker, counted by the escape-hatch budget.
 
 ## Forms & primitives
 
+`Input`, `Select`, `Textarea` and `Combobox` give the native control a unique ID when
+both `id` and `name` are missing or empty. The ID lasts for the mounted control’s lifetime.
+Supply a `name` to include the value in native form submissions.
+
 | Export | Use |
 |---|---|
 | `Button` | Token-styled command: `variant` (primary / secondary / danger / ghost), `size` (sm / md / lg, composing with density), `loading` (spinner in the icon slot, `aria-busy`, and disabled so a second click cannot start the request twice), `fullWidth` to fill the container instead of the label, and an optional leading `icon`. Content-sized by default. |
