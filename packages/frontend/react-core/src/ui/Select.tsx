@@ -1,8 +1,10 @@
+import { useId } from "react";
 import type { ChangeEvent, ReactNode, SelectHTMLAttributes } from "react";
 
 import { injectTerpStyles } from "../styles";
 import { useUiText } from "../uiText";
 import type { UiText } from "../uiText";
+import { controlId } from "./controlId";
 
 injectTerpStyles();
 
@@ -116,6 +118,7 @@ export type SelectProps<T extends string = string> = SelectBase & {
  */
 export function Select<T extends string = string>(props: SelectProps<T>) {
   const resolve = useUiText();
+  const id = controlId(props, useId());
   // Destructured from a cast rather than in the signature: the branches of the union do not
   // both declare these keys, so naming them as parameters would widen the parameter type to
   // the intersection and lose the exclusivity the union exists to enforce.
@@ -154,6 +157,7 @@ export function Select<T extends string = string>(props: SelectProps<T>) {
     <select
       data-terp="input"
       {...rest}
+      id={id}
       value={value}
       defaultValue={startsUnselected ? "" : defaultValue}
       onChange={

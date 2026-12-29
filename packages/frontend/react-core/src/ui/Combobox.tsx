@@ -5,6 +5,7 @@ import { isFocusGiven } from "../lostFocus";
 import { injectTerpStyles } from "../styles";
 import { useStrings, useUiText } from "../uiText";
 import type { UiText } from "../uiText";
+import { controlId } from "./controlId";
 
 injectTerpStyles();
 
@@ -388,6 +389,7 @@ function ComboboxShell({
         {tokens}
         <input
           {...rest}
+          id={controlId(rest, baseId)}
           ref={inputRef}
           data-terp="input"
           role="combobox"

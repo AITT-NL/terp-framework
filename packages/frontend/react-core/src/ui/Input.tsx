@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import type { InputHTMLAttributes } from "react";
 
 import { Icon } from "../icons";
 import { injectTerpStyles } from "../styles";
 import { useStrings } from "../uiText";
+import { controlId } from "./controlId";
 
 injectTerpStyles();
 
@@ -29,10 +30,11 @@ export type InputProps = InputHTMLAttributes<HTMLInputElement>;
  */
 export function Input({ type, ...rest }: InputProps) {
   const strings = useStrings();
+  const id = controlId(rest, useId());
   const [revealed, setRevealed] = useState(false);
 
   if (type !== "password") {
-    return <input data-terp="input" type={type} {...rest} />;
+    return <input data-terp="input" type={type} {...rest} id={id} />;
   }
 
   // A field the caller has switched off is switched off as a whole. Without this the value stays
@@ -61,6 +63,7 @@ export function Input({ type, ...rest }: InputProps) {
         autoCorrect="off"
         autoCapitalize="none"
         {...rest}
+        id={id}
       />
       <button
         type="button"
