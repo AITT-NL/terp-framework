@@ -3,7 +3,7 @@
   <img src="docs/assets/terp-logo.svg" alt="Terp Framework" width="214" height="106" />
 </picture>
 
-# Terp — Trusted Enterprise Reinforced Platform
+# Terp
 
 > **Build on high ground.**
 

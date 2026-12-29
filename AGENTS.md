@@ -55,9 +55,9 @@ enough to belong in a platform repository.
 
 ## What Terp is
 
-Terp ("Trusted Enterprise Reinforced Platform") is a secure‑by‑default,
-agent‑friendly application platform: a maintained core (`terp.core`) + opt‑in
-capabilities (`terp.capabilities.*`) + client modules. Source of truth:
+Terp is a secure‑by‑default, agent‑friendly application platform: a maintained
+core (`terp.core`) + opt‑in capabilities (`terp.capabilities.*`) + client
+modules. Source of truth:
 [AGENTIC_PLATFORM_DESIGN.md](AGENTIC_PLATFORM_DESIGN.md); decisions in
 [docs/decisions/](docs/decisions/).
 

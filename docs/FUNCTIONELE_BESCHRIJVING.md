@@ -1,8 +1,8 @@
 # Terp — Complete functionele beschrijving
 
-> **Terp** ("Trusted Enterprise Reinforced Platform" — *"Build on high ground"*) is een
-> secure-by-default, agent-vriendelijk applicatieplatform. Dit document beschrijft de
-> volledige functionaliteit van het framework. Bronnen van waarheid:
+> **Terp** (*"Build on high ground"*) is een secure-by-default, agent-vriendelijk
+> applicatieplatform. Dit document beschrijft de volledige functionaliteit van het
+> framework. Bronnen van waarheid:
 > [AGENTIC_PLATFORM_DESIGN.md](../AGENTIC_PLATFORM_DESIGN.md) en de ADR's in
 > [docs/decisions/](decisions/).
 

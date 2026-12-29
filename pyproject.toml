@@ -1,4 +1,4 @@
-# Terp — Trusted Enterprise Reinforced Platform
+# Terp
 # uv workspace root (VIRTUAL: the root itself is not a package).
 
 [tool.uv.workspace]

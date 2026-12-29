@@ -5,8 +5,8 @@
 > stays **secure by default** and the **frontend stack is swappable**.
 >
 > **Status:** canonical design · **Audience:** platform/core team + module authors
-> **Naming (authoritative):** Terp — "Trusted Enterprise Reinforced Platform"
-> ("Build on high ground"). Python `terp.*`; distributions `terp-core` /
+> **Naming (authoritative):** Terp ("Build on high ground"), a name and not an
+> acronym (ADR 0287). Python `terp.*`; distributions `terp-core` /
 > `terp-arch` / `terp-cap-*`; npm `@terpjs/*`; CLI `terp`. `platform.*` is
 > forbidden — it shadows a Python stdlib module. (This document originally used
 > a placeholder namespace; `terp.*` is authoritative throughout.)
