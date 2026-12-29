@@ -60,6 +60,16 @@ uv run ruff check --preview --select F822 .   # every name a package lists in `_
 terp fmt             # formats the files YOU touched; formatting is not gated
 ```
 
+The framework's `ci.yml` runs the suite on two runners per interpreter. Each required
+check compares the tests that finished on both runners with the full pytest collection.
+The `gate` check also combines both Python 3.15 coverage files before applying the 100% bar.
+Local and release runs keep the commands above.
+
+New tests join the split automatically. If the two runners consistently finish far apart,
+download the `gate-1` and `gate-2` artifacts of one successful run into separate directories
+of those names. Run `python3 tools/check_gate_shards.py gate-1 gate-2 --timings tools/gate-durations.json`
+to refresh the 50 slowest test timings and review the diff.
+
 A few expectations that save a review round:
 
 - **Never weaken a guard to make a change pass.** If a rule is wrong, change the

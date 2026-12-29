@@ -29,8 +29,8 @@ REQUIRE_ENV = "TERP_REQUIRE_DOCKER_ENGINE"
 
 #: Every CI step that runs this suite, by workflow file and step name.
 _SUITE_STEPS = (
-    ("ci.yml", "Run the gate (tests + arch rules + 100% coverage)"),
-    ("ci.yml", "Run the suite on the oldest supported interpreter"),
+    ("ci.yml", "Run a shard under coverage"),
+    ("ci.yml", "Run a shard on the oldest supported interpreter"),
     ("release.yml", "Run the gate"),
 )
 

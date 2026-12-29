@@ -20,7 +20,14 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  gate:
+  # Both Python jobs split the collection after pytest's marker selection. A small
+  # sample of slow tests balances the halves. Bound xdist's batches too, so one
+  # worker cannot reserve hundreds of consecutive tests while its peers run out.
+  gate-shard:
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     runs-on: ubuntu-latest
     # Sync custody uses independent PostgreSQL transactions. These paths must run
     # under coverage here as well as in the dedicated dialect lane below.
@@ -57,14 +64,63 @@ jobs:
       # own pytest plugin executes untraced and its import-time lines read as missed.
       # `-n auto` runs one xdist worker per CPU; coverage measures every worker and every
       # subprocess a test starts, and `combine` joins their data files (ADR 0247).
-      - name: Run the gate (tests + arch rules + 100% coverage)
+      - name: Run a shard under coverage
         env:
+          SHARD: ${{ matrix.shard }}
           # This runner has a Docker engine, and one test holds the .dockerignore matcher to
           # the engine's own builder: here a missing engine fails it instead of skipping it.
           TERP_REQUIRE_DOCKER_ENGINE: "1"
         run: |
-          uv run coverage run -m pytest -n auto
+          uv run coverage run -m pytest -n auto --maxschedchunk=16 \
+            -p tools.gate_shards --gate-shard "$SHARD" --gate-results "$RUNNER_TEMP/results"
           uv run coverage combine
+          # Upload a visible file. Hidden files are left out by default.
+          mv .coverage "$RUNNER_TEMP/results/coverage"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gate-${{ matrix.shard }}
+          path: ${{ runner.temp }}/results/
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
+  # Keep both required check names. A skipped dependent job can satisfy a branch
+  # rule, so each runs even on failure and refuses any result except success.
+  gate:
+    needs: gate-shard
+    if: always()
+    runs-on: ubuntu-latest
+    env:
+      UV_PYTHON: "3.15"
+    steps:
+      - name: Both coverage shards passed
+        env:
+          RESULT: ${{ needs.gate-shard.result }}
+        run: test "$RESULT" = success
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: gate-*
+          path: ${{ runner.temp }}/shards
+
+      - name: Every test finished exactly once
+        run: python3 tools/check_gate_shards.py "$RUNNER_TEMP/shards/gate-1" "$RUNNER_TEMP/shards/gate-2"
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+
+      - name: Require 100% coverage across both shards
+        # Combine one at a time so an unreadable input cannot be masked by a good one.
+        run: |
+          uv python install 3.15
+          uv run coverage combine "$RUNNER_TEMP/shards/gate-1/coverage"
+          uv run coverage combine --append "$RUNNER_TEMP/shards/gate-2/coverage"
           uv run coverage report
 
   # The lower bound of `requires-python = ">=3.13"`, proved instead of claimed. The
@@ -72,7 +128,11 @@ jobs:
   # on the oldest, so a newer-only construct cannot reach PyPI under a floor that still
   # says 3.13 — the kind of break an installer discovers, not a maintainer. Coverage
   # stays on the gate alone: it measures the suite, not the interpreter.
-  lower-bound-interpreter:
+  lower-bound-shard:
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -87,10 +147,44 @@ jobs:
       - name: Set up Python
         run: uv python install 3.13
 
-      - name: Run the suite on the oldest supported interpreter
+      - name: Run a shard on the oldest supported interpreter
         env:
+          SHARD: ${{ matrix.shard }}
           TERP_REQUIRE_DOCKER_ENGINE: "1"  # as in the gate
-        run: uv run --python 3.13 pytest -n auto
+        run: |
+          uv run --python 3.13 python -m pytest -n auto --maxschedchunk=16 \
+            -p tools.gate_shards --gate-shard "$SHARD" --gate-results "$RUNNER_TEMP/results"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lower-bound-${{ matrix.shard }}
+          path: ${{ runner.temp }}/results/
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
+  lower-bound-interpreter:
+    needs: lower-bound-shard
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Both oldest-interpreter shards passed
+        env:
+          RESULT: ${{ needs.lower-bound-shard.result }}
+        run: test "$RESULT" = success
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: lower-bound-*
+          path: ${{ runner.temp }}/shards
+
+      - name: Every test finished exactly once
+        run: |
+          python3 tools/check_gate_shards.py "$RUNNER_TEMP/shards/lower-bound-1" "$RUNNER_TEMP/shards/lower-bound-2"
 
   # The contracts at packages/spec are a package of their own (ADR 0235). The framework gate
   # above only proves the framework's readers; this job asks the package's own questions.
