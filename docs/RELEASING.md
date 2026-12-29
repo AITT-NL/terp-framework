@@ -37,7 +37,7 @@ before the first tag**: the lockstep `==` pins mean a partially published releas
 uninstallable until every sibling is on the index (`skip-existing: true` makes a
 re-run complete the remainder).
 
-`verify` now asks the index that question before anything is uploaded
+The `preflight` job asks the index that question before anything is uploaded
 (`tools/check_pypi_projects.py`, push-only), so a distribution with no project
 refuses the release in seconds and names the procedure below. It is a preflight, not
 a fix: creating the project is still the manual sequence, and the check is deliberately
@@ -120,7 +120,7 @@ release can write it, because an owner approves rules there. It also takes the c
 from their tag before it pins a framework release that names them.
 
 **Releasing the contracts** comes before the framework release that pins them: `terp-cli`
-depends on `terp-spec` at run time, and the platform release's `verify` job refuses a tag whose
+depends on `terp-spec` at run time, and the platform release's `preflight` job refuses a tag whose
 pinned contracts release is not on PyPI and npm (`tools/check_spec_published.py`). From a
 commit on `main` whose `packages/spec/VERSION` is `X.Y.Z`:
 
@@ -219,12 +219,12 @@ managers. Without it, the attestation proves less than an app's workflow relies 
 
 Each release pushes `template/`'s history to `AITT-NL/terp-template`, the repository the
 template's quickstart renders from (`TEMPLATE_REPOSITORY` in `release.yml`). Before the first
-release that does, set it up once. Until the repository exists, `verify` refuses every release
+release that does, set it up once. Until the repository exists, `preflight` refuses every release
 before anything is published.
 
 1. **Create `AITT-NL/terp-template`, public and empty.** Add no README, licence or
    `.gitignore`: the first push brings the whole history, and a commit GitHub made is one no
-   release made, which `verify` refuses. Give it a description that
+   release made, which `preflight` refuses. Give it a description that
    says where to change it, for example "The Terp app template, published from terp-framework's
    `template/` at every release. Change it there." Turn off Issues, Wikis and Projects.
 2. **Make a key pair for it alone:**
@@ -254,12 +254,14 @@ up and re-run the failed jobs.
 1. Bump the version and write the release notes ("Version bumps", below), and merge that.
    `uv run pytest tests/architecture/test_release_versions.py` proves the lockstep.
    If the release adds a distribution, bootstrap its PyPI project first (above);
-   `uv run python tools/check_pypi_projects.py` answers that locally, and `verify`
+   `uv run python tools/check_pypi_projects.py` answers that locally, and `preflight`
    refuses the tag if you skip it.
-2. Confirm CI is green on `main` at the release commit — and if you check locally first,
-   run the command the workflow runs, not an approximation of it:
+2. Confirm CI is green on `main` at the release commit. To run the same Python suite
+   locally on one machine, use PostgreSQL 17 and a running Docker engine as in CI.
+   Set `TERP_TEST_POSTGRES_URL` to a disposable server, then run
 
    ```bash
+   export UV_PYTHON=3.15 TERP_REQUIRE_DOCKER_ENGINE=1
    uv run coverage run -m pytest -n auto && uv run coverage combine && uv run coverage report
    ```
 
@@ -268,7 +270,7 @@ up and re-run the failed jobs.
    with every test green. Nothing published (the publish jobs skip when `verify` fails, so
    the version was not burned), but the tag had to be moved and re-pushed.
 3. Tag `main` and push (do **not** pre-create a GitHub Release in the UI — the workflow
-   creates it after all three publishes succeed). `verify` refuses the tag while a release note
+   creates it after all three publishes succeed). `preflight` refuses the tag while a release note
    still waits in `changelog.d` ("If a release note is left", below). A release tagged on a
    branch that changed `template/` leaves the next release unable to publish its template
    (ADR 0237):
@@ -278,26 +280,27 @@ up and re-run the failed jobs.
    git push origin v0.1.0
    ```
 
-4. Watch the `release` workflow: `verify` (tag ↔ version, the template history + the full
-   gate, both stacks) fans out to `build-pypi` and `publish-images`, and `publish-npm` runs **after**
-   `publish-pypi` rather than beside it — the serialization is deliberate and the reason is
-   below. `build-signer` also waits for `publish-pypi`, since it builds the signer image from
-   the wheels PyPI now serves, checked against the index, and fills its release table from the
-   index; `attest-signer` then attests the digest it pushed, and `tag-signer` tags it.
-   `build-template` synthesizes the template's history beside the gate, and `publish-template`
-   pushes it to terp-template once PyPI holds the release. It enters the `release` environment
-   together with `publish-npm`, so the two share one approval. `check-template` then runs the
-   template's quickstart against the published repository. It waits for both registries to serve
-   the release, runs the app's own `terp verify --profile full`, and updates the previous
-   release's app to this one. Then `github-release` publishes the tag's authored notes.
-   Both publish jobs enter the `release` environment, and the run parks **twice** — once
-   before `publish-pypi` and again before `publish-npm`. Expect to approve two deployments
-   for one release. GitHub shares an approval between jobs that enter a protected
-   environment *together*, and `publish-npm` needs `publish-pypi`, so it enters later and
-   counts as its own deployment. This runbook said "the approval is per run, not per job"
-   until 0.15.0 released and it parked the second time; the sentence mattered because the
-   warning below is that a version only one registry accepted can neither be completed nor
-   withdrawn, and approving once then walking away lands in exactly that state.
+4. Watch the `release` workflow. The `preflight` job checks the tag, release notes,
+   PyPI projects, template history and published contracts before any tests start.
+   The frontend checks then run alongside two Python 3.15 jobs. Each Python job
+   uses its own PostgreSQL 17 service and the same test split as pull requests.
+
+   The `verify` job requires a successful preflight, both Python jobs and the frontend checks.
+   It confirms that both Python jobs collected the same tests and together finished
+   each test exactly once. It combines the coverage data and requires 100% line coverage.
+   Only then can the workflow build the Python packages and template repository and
+   publish the images.
+
+   **Expect two deployment approvals.** Approve `publish-pypi` first. Once PyPI holds
+   the release, `publish-npm` and `publish-template` enter the release environment
+   together for the second approval. Stay through both approvals so applications can
+   install matching versions from both registries.
+
+   After PyPI publication, `build-signer` checks the wheels against the index and builds
+   the signer image. `attest-signer` attests the digest and `tag-signer` tags it.
+   `check-template` waits for both registries, runs the quickstart and `terp verify --profile full`,
+   and updates an app from the previous release. Finally, `github-release` publishes
+   the tag's authored notes.
 5. Verify installability from a clean project: `uv add terp-core terp-cli` and
    `npm install @terpjs/react-core` resolve at the new version. Give npm a few minutes
    first: it accepts a publish and serves the version some minutes later (0.31.0 took about
@@ -332,7 +335,7 @@ one. (`terp-spec` 0.21.0 is the worked example of the alternative.)
 
 ### If a release note is left
 
-Between releases, notes wait in `changelog.d`. On a tag, `verify` refuses one that is left there
+Between releases, notes wait in `changelog.d`. On a tag, `preflight` refuses one that is left there
 (`tools/release_notes.py check-release`) and names the files. It usually means that a pull request
 was merged after the notes were written. Nothing has been published, so the version can still be
 tagged again. Delete the tag. Then, on a branch from `main`, take back what the first run did and
@@ -350,7 +353,7 @@ release.
 
 ### If verify refuses the template history
 
-On a tag, `verify` reads terp-template before anything is published
+On a tag, `preflight` reads terp-template before anything is published
 (`tools/check_template_history.py`). When it refuses, nothing has been published, and the version
 can still be tagged again. Its message names one of these causes:
 
@@ -376,12 +379,12 @@ can still be tagged again. Its message names one of these causes:
   git tag vX.Y.Z && git push origin vX.Y.Z
   ```
 
-- **It names a commit this checkout does not hold.** `verify`'s checkout lost the whole history.
+- **It names a commit this checkout does not hold.** The `preflight` checkout lost the whole history.
   Put `fetch-depth: 0` back.
 
 ### If the template push is refused
 
-`publish-template` never forces, and `verify` has already checked that this release's first-parent
+`publish-template` never forces, and `preflight` has already checked that this release's first-parent
 line passes through what terp-template's `main` was built from. So the push is a fast-forward that
 adds commits and tags and moves none, and a refusal means one of these:
 
