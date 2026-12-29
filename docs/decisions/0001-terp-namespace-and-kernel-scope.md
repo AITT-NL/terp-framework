@@ -15,8 +15,9 @@
 
 ## Decision 1 — `terp.*` namespace and Terp brand (Accepted)
 
-**Decision.** The platform is **Terp** ("Trusted Enterprise Reinforced Platform",
-tagline "Build on high ground"). The authoritative identifiers are:
+**Decision.** The platform is **Terp** (tagline "Build on high ground"; a name and
+not an acronym, [ADR 0287](0287-terp-is-a-name-and-not-an-acronym.md)). The
+authoritative identifiers are:
 
 | Aspect | Value |
 |---|---|
