@@ -112,6 +112,18 @@ _PATHS = {
 }
 
 
+def _with_head(methods: str) -> str:
+    """Ask a plain FastAPI GET route what this interpreter serves for HEAD."""
+    app = FastAPI()
+    app.add_api_route("/", _answer, methods=["GET"])
+    response = TestClient(app).head("/")
+    assert response.status_code in {200, 405}
+    expected = set(methods.split(", "))
+    if response.status_code == 200 and "GET" in expected:
+        expected.add("HEAD")
+    return ", ".join(sorted(expected))
+
+
 @pytest.mark.parametrize("cors", [False, True], ids=["one-origin", "cors"])
 @pytest.mark.parametrize("path", _PATHS)
 def test_a_405_names_each_method_the_path_answers(path: str, cors: bool) -> None:
@@ -120,9 +132,10 @@ def test_a_405_names_each_method_the_path_answers(path: str, cors: bool) -> None
     answers = {method: client.request(method, path) for method in _METHODS}
     refused = {method: answer for method, answer in answers.items() if answer.status_code == 405}
     # What the app answers when it is asked, and the same written down.
-    assert ", ".join(method for method in _METHODS if method not in refused) == _PATHS[path]
+    expected = _with_head(_PATHS[path])
+    assert ", ".join(method for method in _METHODS if method not in refused) == expected
     assert {method: answer.headers.get_list("allow") for method, answer in refused.items()} == {
-        method: [_PATHS[path]] for method in refused
+        method: [expected] for method in refused
     }
 
 
@@ -169,7 +182,7 @@ def test_an_app_inside_another_one_names_its_own_methods() -> None:
     outer.mount("/inner", _composed())
     answer = TestClient(outer).put("/inner/api/v1/notes/7")
     # The outer app's own route takes a POST, and nothing that is asked here reaches it.
-    assert (answer.status_code, answer.headers["allow"]) == (405, "DELETE, GET, PATCH")
+    assert (answer.status_code, answer.headers["allow"]) == (405, _with_head("DELETE, GET, PATCH"))
 
 
 def _plain(_request: object) -> PlainTextResponse:
@@ -229,3 +242,30 @@ def test_only_a_405_reads_the_routes(monkeypatch: pytest.MonkeyPatch) -> None:
     statuses = [client.get(path).status_code for path in ("/api/v1/notes/7", "/api/v1/nowhere")]
     assert (statuses, read) == ([200, 404], [])
     assert (client.put("/api/v1/notes/7").status_code, read) == (405, [1])
+
+
+def test_a_get_route_that_refuses_a_head_keeps_its_own_list() -> None:
+    app = _bare()
+    app.add_api_route("/", _refuse_with_a_list, methods=["GET"])
+    answer = TestClient(app).head("/")
+    assert answer.status_code == 405
+    if _with_head("GET") == "GET, HEAD":
+        assert (answer.headers["allow"], answer.headers["x-reason"]) == ("PURGE", "closed")
+    else:
+        assert answer.headers["allow"] == "GET"
+
+
+def test_an_explicit_head_and_a_fallback_are_listed_only_once() -> None:
+    app = _bare()
+    app.add_api_route("/", _answer, methods=["GET"])
+    app.add_api_route("/", _answer, methods=["HEAD"])
+    client = TestClient(app)
+    assert client.head("/").status_code == 200
+    assert client.put("/").headers["allow"] == "GET, HEAD"
+
+
+def test_a_post_alone_does_not_gain_head() -> None:
+    app = _bare()
+    app.add_api_route("/", _answer, methods=["POST"])
+    answer = TestClient(app).head("/")
+    assert (answer.status_code, answer.headers["allow"]) == (405, "POST")

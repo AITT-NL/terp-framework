@@ -108,12 +108,27 @@ class Tree:
     def materialize(self, destination: pathlib.Path) -> None:
         """Write the tree under *destination*, byte for byte, with git's executable bit.
 
+        Use a fresh directory. A collision cannot silently replace an earlier entry.
         A link is written as a link. On a host that cannot make one it is refused, never
         written as a file holding its target, which a build would read as something else.
         """
+        # Docker COPY carries modes into the image. A restrictive builder umask
+        # can otherwise leave a non-root service unable to read its own modules.
+        # Keep the scratch root private. Normalize only the entries we create.
+        destination.mkdir(mode=0o700, parents=True, exist_ok=True)
+        created = {destination}
         for path, entry in sorted(self.entries.items()):
             target = destination / path
-            target.parent.mkdir(parents=True, exist_ok=True)
+            parent = destination
+            for part in target.parent.relative_to(destination).parts:
+                parent /= part
+                if parent not in created:
+                    try:
+                        parent.mkdir()
+                    except FileExistsError as exc:
+                        raise ReleaseError(f"{path} needs a directory that collides with an existing path") from exc
+                    parent.chmod(0o755)
+                    created.add(parent)
             data = self.blobs[entry.oid]
             if entry.link:
                 try:
@@ -123,9 +138,12 @@ class Tree:
                         f"{path} is a symbolic link this host cannot create", cause=str(exc)
                     ) from exc
                 continue
-            target.write_bytes(data)
-            if entry.executable:
-                target.chmod(0o755)
+            try:
+                with target.open("xb") as output:
+                    output.write(data)
+            except FileExistsError as exc:
+                raise ReleaseError(f"{path} collides with an existing path in the release tree") from exc
+            target.chmod(0o755 if entry.executable else 0o644)
 
 
 def _blobs(git: list[str], oids: list[str]) -> dict[str, bytes]:

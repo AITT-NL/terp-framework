@@ -54,6 +54,7 @@ import tempfile
 import time
 import tomllib
 from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
 
 from terp.cli.cpus import usable_cpus
 from terp.cli.diff_mutation_lines import (
@@ -108,20 +109,46 @@ _CLOCK_S = 10.0
 #: The mutants not asked about: the ones that only change the wording of a text.
 _TEXTS = ("string.wrap", "string.lower", "string.upper")
 
-#: Run in the copy: each mutant mutmut makes of the named files, with the lines it alters, read
-#: with the configuration the run itself uses, so both number the mutants alike.
+#: The weekly framework run passes paths and needs the full inventory. For an app
+#: the changed lines come over stdin, so even a large edit fits on the command line.
 _LIST = """\
 import json, pathlib, sys
-from mutmut.mutation.file_mutation import mutate_file_contents
+from dataclasses import astuple
+from mutmut.mutation import file_mutation
 from mutmut.utils.format_utils import get_mutant_name
-from terp.cli.diff_mutation_lines import altered_lines
+from terp.cli.diff_mutation_lines import altered_lines, candidates
+paths = sys.argv[1:]
+changed = {} if paths else json.load(sys.stdin)
 made = {}
-for name in sys.argv[1:]:
+for name in paths or changed:
     path = pathlib.Path(name)
     source = path.read_text(encoding="utf-8")
-    lines = altered_lines(source, mutate_file_contents(name, source))
-    made[name] = {get_mutant_name(path, key): altered for key, altered in lines.items()}
+    if paths:
+        copies = file_mutation.mutate_file_contents(name, source)
+    else:
+        copies, starts, functions = candidates(file_mutation, name, source, set(changed[name]))
+    lines = {get_mutant_name(path, k): v for k, v in altered_lines(source, copies).items()}
+    if paths:
+        made[name] = lines
+    else:
+        spans = {get_mutant_name(path, k): astuple(v) for k, v in copies.source_span_by_mutant_name.items()}
+        made[name] = dict(lines=lines, starts=starts, functions=functions, spans=spans)
 print(json.dumps(made))
+"""
+
+#: mutmut passes this line filter to its generation workers, including spawned
+#: ones. These are candidate starts, independent of which lines any test covers.
+#: Check every generated name and source span against the listing before judging.
+_RUN = """\
+import json, sys
+from mutmut.__main__ import cli
+from mutmut.configuration import get_mutants_dir
+from mutmut.state import state
+state()._covered_lines = {
+    str((get_mutants_dir() / name).resolve()): set(lines)
+    for name, lines in json.load(sys.stdin).items()
+}
+cli()
 """
 
 
@@ -202,14 +229,16 @@ def workspace(
     return static
 
 
-def _python(where: pathlib.Path, *args: str, env: Mapping[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+def _python(where: pathlib.Path, *args: str, env: Mapping[str, str] | None = None,
+            stdin: str | None = None) -> subprocess.CompletedProcess[str]:
     return subprocess.run(  # noqa: S603 - the venv's own interpreter running mutmut
         [sys.executable, *args],
-        cwd=where, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
+        cwd=where, env=env, input=stdin, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
     )
 
 
-def _mutmut(where: pathlib.Path, *args: str, source_root: pathlib.Path | None = None) -> subprocess.CompletedProcess[str]:
+def _mutmut(where: pathlib.Path, *args: str, source_root: pathlib.Path | None = None,
+            starts: dict[str, list[int]] | None = None) -> subprocess.CompletedProcess[str]:
     env = None if source_root is None else {
         **os.environ,
         "TERP_MUTATION_SOURCE_ROOT": str(source_root),
@@ -217,19 +246,29 @@ def _mutmut(where: pathlib.Path, *args: str, source_root: pathlib.Path | None = 
         # run's peak, and with it the memory a mutant may take, far larger than what was used.
         "MALLOC_ARENA_MAX": "1",
     }
-    return _python(where, "-m", "mutmut", *args, env=env)
+    if starts is None:
+        return _python(where, "-m", "mutmut", *args, env=env)
+    return _python(where, "-c", _RUN, *args, env=env, stdin=json.dumps(starts))
 
 
-def _listed(
-    where: pathlib.Path, changed: Mapping[str, set[int]]
-) -> tuple[list[str], int, dict[str, tuple[int, int]]]:
+@dataclass
+class _Selection:
+    names: list[str]
+    count: int
+    altered: dict[str, tuple[int, int]]
+    starts: dict[str, list[int]]
+    spans: dict[str, dict[str, list[int]]]
+    functions: set[str]
+
+
+def _listed(where: pathlib.Path, changed: Mapping[str, set[int]]) -> _Selection:
     """What to name to mutmut so that it runs the mutants that alter a changed line and no
     other, how many those are, and the first and last line each mutant of the changed files alters.
 
     A function whose every mutant is asked about is named once, with a pattern: a new app's
     mutants, each by its own name, do not fit on a command line.
     """
-    ran = _python(where, "-c", _LIST, *sorted(changed))
+    ran = _python(where, "-c", _LIST, stdin=json.dumps(changed, default=sorted, sort_keys=True))
     if ran.returncode != 0:
         raise MutationError(
             f"mutmut could not list the mutants of the changed files. mutmut said:\n{ran.stderr[-2000:]}"
@@ -237,8 +276,9 @@ def _listed(
     asked: dict[str, list[str]] = {}
     left: set[str] = set()
     altered: dict[str, tuple[int, int]] = {}
-    for path, lines in json.loads(ran.stdout).items():
-        for key, (first, last) in lines.items():
+    files = json.loads(ran.stdout)
+    for path, info in files.items():
+        for key, (first, last) in info["lines"].items():
             altered[key] = (first, last)
             function = key.partition("__mutmut_")[0]
             keys = asked.setdefault(function, [])
@@ -251,7 +291,12 @@ def _listed(
         for function, keys in asked.items()
         for name in (keys if function in left else [f"{function}__mutmut_*"])
     ]
-    return sorted(names), sum(map(len, asked.values())), altered
+    return _Selection(
+        sorted(names), sum(map(len, asked.values())), altered,
+        {path: info["starts"] for path, info in files.items()},
+        {path: info["spans"] for path, info in files.items()},
+        {name for info in files.values() for name in info["functions"]},
+    )
 
 
 def _status(code: int | None) -> str:
@@ -264,6 +309,7 @@ def judge(
     altered: Mapping[str, tuple[int, int]],
     *,
     untested: bool = False,
+    expected: Mapping[str, dict[str, list[int]]] | None = None,
 ) -> tuple[int, int, list[tuple[str, int, str, str]], list[tuple[str, int]]]:
     """How many mutants alter a changed line, how many changed lines no mutant alters, each
     mutant no test detected, and the place of each whose tests did not finish.
@@ -286,6 +332,8 @@ def judge(
                 f"mutmut left no readable record of {path}'s mutants, so "
                 f"they cannot be judged: is the installed mutmut {SUPPORTED}?"
             ) from exc
+        if expected is not None and spans != expected[path]:
+            raise MutationError(f"mutmut generated different mutants from those listed for {path}, so some have no verdict")
         mutated: set[int] = set()
         places = {key: altered.get(key, (span[0], span[2])) for key, span in spans.items()}
         for key, (first, last) in sorted(places.items(), key=lambda item: (item[1][0], item[0])):
@@ -367,13 +415,13 @@ def run_diff_mutation(root: pathlib.Path) -> tuple[int, str, dict[str, object]]:
             where = pathlib.Path(scratch) / "run"
             source_root = where.with_name("source")
             static = workspace(root, where, changed, source_root=source_root)
-            names, asked, altered = _listed(where, changed)
-            made = {key.partition("__mutmut_")[0] for key in altered}
+            selected = _listed(where, changed)
+            made = selected.functions
             unjudged = sorted(unjudged + [
                 (*functions[name], _readable(name), "mutmut made no mutant of it")
                 for name in sorted(set(functions) - made)
             ])
-            if not names:
+            if not selected.names:
                 lines = sum(map(len, changed.values()))
                 why = (
                     f"no mutant mutmut makes touches the {lines} changed line(s) of the functions this change writes"
@@ -383,7 +431,8 @@ def run_diff_mutation(root: pathlib.Path) -> tuple[int, str, dict[str, object]]:
                 return 0, _unasked(
                     f"{why}, the wording of a text aside (change base {base[:12]})"
                 ) + _unjudged(unjudged), {"applicable": False}
-            ran = _mutmut(where, "run", "--max-children", str(usable_cpus()), *names, source_root=source_root)
+            ran = _mutmut(where, "run", "--max-children", str(usable_cpus()), *selected.names,
+                          source_root=source_root, starts=selected.starts)
             untested = _UNTESTED in ran.stdout
             if ran.returncode != 0 and not untested:
                 output = ran.stdout + ran.stderr
@@ -397,10 +446,12 @@ def run_diff_mutation(root: pathlib.Path) -> tuple[int, str, dict[str, object]]:
                     f"The copy contains the files Git tracks or would track. Replay: {replay}\n"
                     + output[-2000:]
                 )
-            judged, unmutated, findings, unfinished = judge(where, changed, altered, untested=untested)
-            if judged != asked:
+            judged, unmutated, findings, unfinished = judge(
+                where, changed, selected.altered, untested=untested, expected=selected.spans
+            )
+            if judged != selected.count:
                 raise MutationError(
-                    f"mutmut listed {asked} mutant(s) on the changed lines and recorded {judged}, so "
+                    f"mutmut listed {selected.count} mutant(s) on the changed lines and recorded {judged}, so "
                     f"some have no verdict: is the installed mutmut {SUPPORTED}?"
                 )
             shown = [
