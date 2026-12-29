@@ -10,6 +10,7 @@ import contextlib
 import http.client
 import importlib.util
 import json
+import logging
 import math
 import pathlib
 import subprocess
@@ -19,6 +20,7 @@ import types
 from collections.abc import Iterator
 from typing import Any
 
+import httpx
 import pytest
 
 from terp.core import PermissionModel
@@ -248,6 +250,44 @@ def test_the_reason_goes_to_the_request_that_has_it_and_not_to_one_beside_it(app
         calls, fails = pool.map(lambda name: _asked(app, f"/api/v1/figures/{name}"), ("calls-beside", "fails-beside"))
     assert calls[0] == 500 and calls[1] is not None and calls[1].startswith("it%20calls%20rates"), calls
     assert (fails[0], fails[1]) == (500, None), fails
+
+
+def test_a_screen_keeps_a_refusal_when_a_later_request_finishes_first(tmp_path, monkeypatch):
+    """Two empty request records look alike until the first request logs its refusal."""
+    request = part("backend_reads_request")
+    active = []
+    monkeypatch.setattr(request, "_open_answers", active)
+    logger = logging.Logger("example")
+    logger.addHandler(request.RefusalWitness())
+
+    async def check():
+        pending, finish = asyncio.Event(), asyncio.Event()
+
+        async def answer(scope, receive, send):
+            status = 200
+            if scope["path"] == "/restricted":
+                pending.set()
+                await finish.wait()
+                try:
+                    raise PermissionError("Access denied")
+                except PermissionError:
+                    logger.error("Request refused")
+                    status = 403
+            await send({"type": "http.response.start", "status": status, "headers": []})
+            await send({"type": "http.response.body", "body": b""})
+
+        app = part("served_app").Witnessed(answer, tmp_path)
+        transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
+        async with httpx.AsyncClient(transport=transport, base_url="http://localhost") as client:
+            first = asyncio.create_task(client.get("/restricted"))
+            await asyncio.wait_for(pending.wait(), timeout=5)
+            second = await client.get("/public")
+            finish.set()
+            assert second.status_code == 200
+            assert (await first).status_code == 403
+            assert not active
+
+    asyncio.run(check())
 
 
 def _lowest(app: App | None) -> dict[str, str]:
