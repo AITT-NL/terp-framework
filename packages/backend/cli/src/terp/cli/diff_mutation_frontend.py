@@ -310,8 +310,28 @@ def _unasked(why: str) -> str:
     return f"note: not applicable: {why}, so there is no mutant to judge"
 
 
+class Change(NamedTuple):
+    """Keep the original ranges intact, including blank lines inside a mutant."""
+
+    base: str
+    written: dict[str, set[int]]
+    handed: dict[str, set[int]]
+
+
+def frontend_change(root: pathlib.Path) -> Change:
+    base = change_base(root)
+    written = written_lines(root, base, ["frontend/src"], _in_scope)
+    # Include comments. Only Stryker can tell where code begins.
+    handed = code_lines(root, written, lambda _line: False)
+    return Change(base, {p: written[p] for p in handed}, handed)
+
+
 def run_frontend_diff_mutation(root: pathlib.Path) -> tuple[int, str, dict[str, object]]:
     """The check's verdict: (exit code, report, extra fields for the verify record)."""
+    return _run(root, None)
+
+
+def _run(root: pathlib.Path, part: Change | None) -> tuple[int, str, dict[str, object]]:
     from terp.cli.npm_tree import node_modules_problem
     from terp.cli.verify import _missing_workspace  # lazy: verify imports the dispatcher
 
@@ -336,19 +356,14 @@ def run_frontend_diff_mutation(root: pathlib.Path) -> tuple[int, str, dict[str, 
                 "`// Stryker disable` comment (`terp guide testing`)"
             )
         try:
-            base = change_base(root)
+            base, written, handed = part if part is not None else frontend_change(root)
         except ValueError as exc:  # it writes its own remedy
             return 1, f"frontend-diff-mutation cannot judge this change: {exc}", {}
-        written = written_lines(root, base, ["frontend/src"], _in_scope)
-        # Every file with a written line that is not blank goes to Stryker, comments and all:
-        # a comment holds no mutant, and only Stryker can say where code begins.
-        handed = code_lines(root, written, lambda _line: False)
         if not handed:
             return 0, _unasked(
                 f"this change writes no line under frontend/src (change base {base[:12]})"
             ), {"applicable": False}
         code = code_lines(root, written, _comment)
-        written = {path: lines for path, lines in written.items() if path in handed}
         mutate = [
             _pattern(frontend, path, first, last)
             for path, lines in sorted(written.items())
@@ -389,7 +404,18 @@ def run_frontend_diff_mutation(root: pathlib.Path) -> tuple[int, str, dict[str, 
                     "vitest.config.ts; a test that fails there fails before any mutant does. "
                     "Stryker said:\n" + (ran.stdout + ran.stderr)[-2000:]
                 )
-        found = judge(report, written)
+        if not isinstance(report.get("files"), dict):
+            raise MutationError("Stryker returned no file map")
+        if part is not None:
+            for name, entry in report["files"].items():
+                if f"frontend/{name}" not in written:
+                    raise MutationError("Stryker reported a file outside this part")
+                if not isinstance(entry, dict) or not isinstance(entry.get("mutants"), list):
+                    raise MutationError(f"Stryker returned no mutant list for {name}")
+        try:
+            found = judge(report, written)
+        except (KeyError, TypeError, IndexError, AttributeError) as exc:
+            raise MutationError("Stryker returned an unreadable mutant record") from exc
     except MutationError as exc:
         return 1, f"frontend-diff-mutation cannot judge this change: {exc}", {}
     lines = sum(map(len, handed.values()))
