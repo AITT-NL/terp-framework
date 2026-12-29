@@ -12,6 +12,43 @@ decision, 0001 onwards.
 
 <!-- towncrier release notes start -->
 
+## 0.57.0 — 2026-12-29
+
+### Added
+
+- **Large frontend changes can run their mutation check across CI jobs.**
+  Use `terp frontend-mutation --part` for each job and `--collect` to check the complete
+  set of results. Each changed file stays in one job. Require every job to pass and
+  use receipts from the same CI attempt. See `terp guide testing` for the setup.
+
+- **Preview tools can distinguish repeated form controls in development.**
+  Tools that request the control position can see which input, select or text area
+  was picked among controls of the same kind in a flat form. Labels and entered
+  values stay in the app. Existing tools keep the same response.
+
+### Changed
+
+- **Python mutation checks spend less time preparing small edits in large files.**
+  `diff-mutation` now builds copies of a function only for expressions that could
+  reach an edited line. It still checks multiline expressions that start above
+  the edit and reports mutations that no test covers. Mutation numbers within
+  a function can change.
+
+- **Terp is a name and no longer an acronym.** The long form is gone from the README, the `NOTICE`
+  files and the documentation. Package names, the `terp.*` namespace and the `terp` command stay the
+  same, so an app has nothing to change
+  ([ADR 0287](docs/decisions/0287-terp-is-a-name-and-not-an-acronym.md)).
+
+### Fixed
+
+- HTTP 405 responses now include HEAD in Allow for GET routes on FastAPI 0.170 and later. An application that refuses HEAD itself keeps its own response.
+
+- **`frontend-screens` keeps the correct HTTP status when requests overlap.** If a second
+  request finished before the first one was refused, the check could report an HTTP 500
+  in place of the refusal. Each request now keeps its own record until it finishes.
+
+- Release builds now give source files and directories consistent permissions inside the image. A restrictive file creation mask on the build host could prevent a non-root service from reading its own modules during migration or startup.
+
 ## 0.56.0 — 2026-12-28
 
 ### Security
