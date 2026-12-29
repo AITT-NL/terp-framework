@@ -875,10 +875,12 @@ def test_a_mutant_whose_place_cannot_be_read_keeps_mutmut_s_own(
 @pytest.mark.parametrize("changed", [{7, 16, 29, 34, 45, 54, 61}, {44}, {55}])
 def test_narrow_generation_preserves_the_mutations_of_each_edited_line(tmp_path, monkeypatch, changed):
     """Compare the actual replacements, since each function is numbered afresh."""
+    from mutmut.mutation import file_mutation
+
     from terp.cli.diff_mutation_lines import candidates
 
     all_copies, _ = _altered(tmp_path, monkeypatch, PLACED)
-    few, _, _ = candidates("app/placed.py", PLACED, changed)
+    few, _, _ = candidates(file_mutation, "app/placed.py", PLACED, changed)
 
     def selected(copies):
         source = copies.code.splitlines()

@@ -114,7 +114,7 @@ _TEXTS = ("string.wrap", "string.lower", "string.upper")
 _LIST = """\
 import json, pathlib, sys
 from dataclasses import astuple
-from mutmut.mutation.file_mutation import mutate_file_contents
+from mutmut.mutation import file_mutation
 from mutmut.utils.format_utils import get_mutant_name
 from terp.cli.diff_mutation_lines import altered_lines, candidates
 paths = sys.argv[1:]
@@ -124,9 +124,9 @@ for name in paths or changed:
     path = pathlib.Path(name)
     source = path.read_text(encoding="utf-8")
     if paths:
-        copies = mutate_file_contents(name, source)
+        copies = file_mutation.mutate_file_contents(name, source)
     else:
-        copies, starts, functions = candidates(name, source, set(changed[name]))
+        copies, starts, functions = candidates(file_mutation, name, source, set(changed[name]))
     lines = {get_mutant_name(path, k): v for k, v in altered_lines(source, copies).items()}
     if paths:
         made[name] = lines
