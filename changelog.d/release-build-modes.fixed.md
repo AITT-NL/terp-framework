@@ -1,1 +1,0 @@
-Release builds now give source files and directories consistent permissions inside the image. A restrictive file creation mask on the build host could prevent a non-root service from reading its own modules during migration or startup.
