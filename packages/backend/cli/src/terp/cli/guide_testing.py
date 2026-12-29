@@ -361,6 +361,32 @@ function, and is red for every fault on those lines that no test failed on:
   copies of the tests at the same time, and in one shared folder they change each other's files
   and the answer.
 
+  SPLIT A LONG FRONTEND MUTATION CHECK IN CI. For a large change across many files, give
+  each job a separate clean checkout of the same commit, with the same locked installs,
+  generated client and type check as the ordinary check. Set TERP_RULES_BASE_REF to the
+  full change base commit in every job. Choose one unique RUN_ID for this attempt.
+  For example, run one job for each PART from 1 through 4 with its own empty directory
+  outside the checkout. Run this command in each job.
+
+      uv run terp frontend-mutation --part "$PART" --parts 4 --run-id "$RUN_ID" --results "$OUT"
+
+  Each file stays in one part, including all its written ranges. The split balances
+  nonblank lines. Each nonempty part runs the whole Vitest baseline, so small changes
+  can cost more to split and a single large file still runs in one job. Require every
+  job to succeed, even when a part has no files. Give the final job all the part-N.txt
+  files from those jobs in one fresh directory, with no other files. In another clean
+  checkout of the same commit with the same CLI and change base, run the collector.
+
+      uv run terp frontend-mutation --collect --parts 4 --run-id "$RUN_ID" --results "$OUT"
+
+  The collector checks that every assignment is present for this run. CI must enforce
+  job success and artifact provenance. Receipts are unsigned. On retry use a fresh run ID
+  and rerun every part. In GitHub Actions include both the run ID and run attempt,
+  download the receipts into one directory and make the required gate run even after a
+  failed job. It must fail if any required job failed, was cancelled or was skipped.
+  Keep the rest of the full profile in CI. The ordinary
+  `terp verify` command and release checks always run their own checks.
+
 TWO FIXTURES, ONE SEAM. A seam holds one runtime, so the last install wins - and pytest
 decides "last" from the FIXTURE GRAPH, not from the order of your test's parameters. A tap
 that installs a recording dispatcher after the catalog fixture must DEPEND on it:
