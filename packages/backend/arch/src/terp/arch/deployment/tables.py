@@ -50,9 +50,9 @@ BASE_IMAGE_SOURCES: dict[str, str] = {
         "linux/386, amd64, arm/v6, arm/v7, arm64, ppc64le, riscv64 and s390x"
     ),
     "node": (
-        "the registry's OCI image index for node:26-slim, read 2026-12-18 from the registry "
+        "the registry's OCI image index for node:26-slim, read 2026-12-30 from the registry "
         "(what docker buildx imagetools inspect --raw reads): Node.js 26.15.1, built "
-        "2026-12-17; the index digest was recomputed from the registry response, for "
+        "2026-12-19; the index digest was recomputed from the registry response, for "
         "linux/amd64, arm64/v8, ppc64le and s390x"
     ),
     "playwright": (
@@ -66,9 +66,9 @@ BASE_IMAGE_SOURCES: dict[str, str] = {
         "Docker Hub (library/python)"
     ),
     "python": (
-        "the registry's OCI image index for python:3.15-slim, read 2026-12-10 from the "
+        "the registry's OCI image index for python:3.15-slim, read 2026-12-30 from the "
         "registry (what docker buildx imagetools inspect --raw reads): Python 3.15.3 on "
-        "Debian trixie-slim, built 2026-12-08; the index digest was recomputed from the "
+        "Debian trixie-slim, built 2026-12-19; the index digest was recomputed from the "
         "registry response"
     ),
     "uv": (

@@ -5,7 +5,7 @@
       "tag": "nginxinc/nginx-unprivileged:alpine"
     },
     "node": {
-      "image": "node@sha256:733cc443cf6497f7bbaa3e522c0367f36a806b53713eae68cbc28bfbc5e8849b",
+      "image": "node@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e",
       "tag": "node:26-slim"
     },
     "playwright": {
@@ -13,7 +13,7 @@
       "tag": "mcr.microsoft.com/playwright:v1.62.1-noble"
     },
     "python": {
-      "image": "python@sha256:41ffdbb4535cfbbf0217721cee1e491b961b3e72f2bd53b5504317a11f3ad381",
+      "image": "python@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a",
       "tag": "python:3.15-slim"
     },
     "python313": {
