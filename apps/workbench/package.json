@@ -7,6 +7,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "build:editor": "node build-editor.mjs",
     "typecheck": "tsc --noEmit",
     "visual": "playwright test",
     "visual:a11y": "playwright test visual/a11y.spec.ts",

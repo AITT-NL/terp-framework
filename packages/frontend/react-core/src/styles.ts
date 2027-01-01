@@ -123,6 +123,11 @@ import { MEDIUM_VIEWPORT, NARROW_VIEWPORT, ROOMY_VIEWPORT_QUERY, WIDE_VIEWPORT_Q
 /** The `<style>` element id used to detect a prior injection. */
 export const TERP_STYLES_ID = "terp-core-styles";
 
+// Limit presets to the ordinary Stack form and the record's own Cards.
+// A DataView or editor inside a Card keeps its independent layout.
+const fieldForm = 'form[data-terp="stack"][data-direction="column"]:has(> [data-terp="field"]):not([data-padding], [data-direction-wide], :has(> [data-terp="card"]))';
+const recordCard = ':is([data-terp="page"] > *, [data-terp="page"] > :is([data-terp="grid"], [data-terp="stack"]) > *, [data-terp="page"] > [data-terp="grid"] > [data-terp="stack"] > *)[data-terp="card"]:not([data-variant])';
+
 /** The component base, variant and interaction rules react-core injects once. */
 export const TERP_STYLES_CSS = `
 @layer terp.reset, terp.base, terp.state, terp.motion;
@@ -296,14 +301,14 @@ html {
   min-height: var(--density-control-min-height);
   padding: 0 var(--space-4);
   border: var(--border-width-thin) solid transparent;
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-button);
   box-sizing: border-box;
   cursor: pointer;
   white-space: normal;
   text-align: center;
   font-family: var(--font-family-sans);
   font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-medium);
+  font-weight: clamp(500, var(--button-label-weight), 900);
   line-height: 1.2;
   transition:
     background-color var(--motion-duration-fast) var(--motion-easing-standard),
@@ -342,6 +347,24 @@ html {
    re-scoping has already moved the token this reads. A --control-height-sm of its own
    would have needed a compact counterpart, a re-scoping line, and a rule to keep the two
    in step, to express something the space scale already says. */
+/* An app can change its primary face while an individual secondary
+   action can explicitly choose the same treatment. */
+[data-terp="button"]:is([data-variant="outline"], [data-button-face="outline"]) {
+  color: var(--color-fg-accent);
+  background: var(--color-bg-surface);
+  border: var(--border-width-base) solid currentColor;
+}
+[data-terp="button"]:is([data-variant="tonal"], [data-button-face="tonal"]) {
+  color: var(--color-fg-accent);
+  background: var(--color-brand-primary-soft);
+  border-color: currentColor;
+}
+[data-terp="button"]:is([data-variant="raised"], [data-button-face="raised"]) {
+  background: var(--color-brand-primary);
+  color: var(--color-brand-primary-contrast);
+  box-shadow: var(--shadow-button);
+  border-block-end: var(--border-width-thick) solid var(--color-brand-primary-hover);
+}
 [data-terp="button"][data-size="sm"] {
   min-height: calc(var(--density-control-min-height) - var(--space-2));
   padding: 0 var(--space-3);
@@ -518,7 +541,8 @@ html {
    makes. */
 [data-terp="input"] {
   border: var(--border-width-thin) solid var(--color-border-strong);
-  border-radius: var(--radius-control);
+  border-block-end-width: clamp(1px, var(--field-baseline-width), 4px);
+  border-radius: var(--radius-field);
   color: var(--color-fg-default);
   background: var(--color-bg-surface);
   box-sizing: border-box;
@@ -546,15 +570,15 @@ select[data-terp="input"] {
   line-height: 1.2;
   appearance: auto;
 }
-/* A multi-line field wears the control corner up to the container's, and no rounder: a
-   pill (--radius-control: var(--radius-full)) suits a one-line field and a button, but on a
+/* A multi-line field wears the field corner up to the container's, and no rounder: a
+   pill (--radius-field: var(--radius-full)) suits a one-line field, but on a
    box of several lines it draws a stadium whose curved ends cut into the text. By default
    the control corner is the smaller of the two, so the cap changes nothing until a style
    rounds its controls past its containers. */
 textarea[data-terp="input"] {
   padding: var(--space-2) var(--space-3);
   line-height: 1.4;
-  border-radius: min(var(--radius-control), var(--radius-container));
+  border-radius: min(var(--radius-field), var(--radius-container));
 }
 /* A select that is a list box (multiple, or a size above one) is a box of several rows like the
    textarea, so it is capped the same way; it opens no dropdown, so it draws no chevron and
@@ -562,7 +586,7 @@ textarea[data-terp="input"] {
 select[data-terp="input"][multiple],
 select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
   padding: var(--space-1);
-  border-radius: min(var(--radius-control), var(--radius-container));
+  border-radius: min(var(--radius-field), var(--radius-container));
 }
 
 /* Plain messages and queued drafts preserve indentation in a narrow sidebar. */
@@ -1280,10 +1304,10 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
   flex-direction: column;
   gap: var(--space-3);
   background: var(--color-bg-surface);
-  border: var(--border-width-thin) solid var(--color-border-subtle);
+  border: var(--card-border-width) solid var(--color-border-subtle);
   border-radius: var(--radius-container);
   box-shadow: var(--shadow-surface);
-  padding: var(--space-4);
+  padding: var(--card-padding);
   min-width: 0;
 }
 [data-terp="card"][data-gap="0"] { gap: var(--space-0); }
@@ -1337,7 +1361,7 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
 [data-terp="card"][data-variant="plain"] {
   background: none;
   box-shadow: none;
-  border-color: transparent;
+  border: var(--border-width-thin) solid transparent;
   padding: 0;
 }
 
@@ -1773,6 +1797,67 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
   z-index: var(--z-index-drawer);
   box-shadow: var(--shadow-lg);
 }
+/* The same dialog, focus loop, dismissal and scroll lock serve all mobile surfaces. */
+[data-terp="appshell"][data-mobile-menu="sheet"] [data-terp="appshell-sidebar"] {
+  inset: auto 0 0;
+  width: 100%;
+  height: auto;
+  max-height: 85dvh;
+  padding-bottom: max(var(--space-4), env(safe-area-inset-bottom));
+  border-start-start-radius: var(--radius-container);
+  border-start-end-radius: var(--radius-container);
+}
+[data-terp="appshell"][data-mobile-menu="panel"] [data-terp="appshell-sidebar"] {
+  inset: 0;
+  margin: auto;
+  width: min(28rem, calc(100% - var(--space-6)));
+  height: fit-content;
+  max-height: calc(100dvh - var(--space-8));
+  border-radius: var(--radius-container);
+}
+[data-terp="appshell"][data-nav-frame="floating"] [data-terp="appshell-sidebar"],
+[data-terp="appshell"][data-nav-frame="floating"][data-nav-placement="header"] [data-terp="appshell-header"] {
+  margin: var(--space-3);
+  top: var(--space-3);
+  border: var(--border-width-thin) solid var(--color-sidebar-border);
+  border-radius: var(--radius-container);
+  box-shadow: var(--shadow-surface);
+}
+[data-terp="appshell"][data-nav-frame="floating"] [data-terp="appshell-sidebar"] {
+  margin-inline-end: 0;
+  height: calc(100dvh - var(--space-6));
+}
+[data-terp="appshell"][data-nav-labels="below"] [data-terp="appshell-sidebar"] {
+  width: min(9rem, var(--shell-sidebar-width-expanded));
+  padding-inline: var(--space-2);
+}
+[data-terp="appshell"][data-nav-labels="below"] [data-terp="appshell-sidebar"] [data-terp="appshell-brand"],
+[data-terp="appshell"][data-nav-labels="below"] [data-terp="appshell-brand-row"] {
+  flex-direction: column;
+  text-align: center;
+  align-items: center;
+}
+[data-terp="appshell"][data-nav-labels="below"] [data-terp="appshell-sidebar"] [data-terp="appshell-brand-title"] {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: var(--font-size-sm);
+}
+[data-terp="appshell"][data-nav-labels="below"] [data-terp="appshell-nav"] a {
+  flex-direction: column;
+  gap: var(--space-1);
+  justify-content: center;
+  min-height: 4rem;
+  padding-block: var(--space-3);
+}
+[data-terp="appshell"][data-nav-labels="below"] [data-terp="appshell-nav-label"] {
+  text-align: center;
+  font-size: var(--font-size-caption);
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+[data-terp="appshell"][data-nav-labels="below"] [data-terp="nav-icon"] {
+  font-size: var(--font-size-lg);
+}
 [data-terp="appshell-backdrop"] {
   position: fixed;
   inset: 0;
@@ -1809,7 +1894,9 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
   grid-template-columns: auto minmax(0, 1fr) auto;
   gap: 0 var(--space-1);
 }
+/* The closed mobile header uses the regular surface, even with a dark sidebar. */
 [data-variant="mobile"] [data-terp="appshell-header"] > [data-terp="appshell-brand"] {
+  color: var(--color-fg-default);
   --shell-brand-size: 1.5rem;
   inline-size: 2.75rem;
   min-height: 2.75rem;
@@ -1867,8 +1954,7 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
    where a brand most needs to survive. One declared size, published as --shell-brand-size, caps
    it in every placement, and the descendant rule catches the img or svg inside a wrapper rather
    than only a direct child.
-   Zero-diff for every shell shipped so far: the default TerpMark is 28px and the token is
-   1.75rem, so the box is exactly the size of the thing that used to be the flex item. */
+   The fallback artwork fills the same box as an app asset. */
 [data-terp="appshell-mark"] {
   display: inline-flex;
   flex: none;
@@ -1989,7 +2075,7 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
   align-items: center;
   gap: var(--space-2);
   padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-nav);
   color: var(--color-sidebar-muted);
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-medium);
@@ -2427,6 +2513,21 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
   flex: 1 1 auto;
   min-width: 0;
 }
+/* Align the group without changing focus order. Narrow bands keep the
+   full-width primary action and wrapping rules below. */
+@container not ${NARROW_VIEWPORT} {
+  [data-terp="page-header"][data-action-align="near"] [data-terp="breadcrumbs"] {
+    flex: 0 1 auto;
+  }
+  [data-terp="page-header"][data-action-align="near"] > [data-terp="page-actions"],
+  [data-terp="page-header"][data-action-align="below"] > [data-terp="page-actions"] {
+    margin-inline-start: 0;
+    justify-content: flex-start;
+  }
+  [data-terp="page-header"][data-action-align="below"] > [data-terp="page-actions"] {
+    flex-basis: 100%;
+  }
+}
 /* The cluster: one item, pushed to the line's end. It may shrink to the line it is on, and
    min-width: 0 is what lets it -- a flex item's automatic minimum is its content's, so a
    cluster wider than the window would otherwise refuse to shrink and run off the edge. Shrunk,
@@ -2521,10 +2622,20 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
   [data-terp="page-header"] [data-terp="breadcrumbs-separator"] {
     display: none;
   }
-  [data-terp="page-header"] [data-terp="breadcrumbs"] a {
-    color: var(--color-fg-accent);
-    text-decoration: underline;
-    text-underline-offset: 0.2em;
+  /* A single ancestor reads as a back action on a narrow trail. */
+  [data-terp="page-header"] [data-terp="breadcrumbs"] a::before {
+    content: "";
+    display: inline-block;
+    width: 0.42em;
+    height: 0.42em;
+    border-inline-start: var(--border-width-base) solid currentColor;
+    border-block-end: var(--border-width-base) solid currentColor;
+    transform: rotate(45deg);
+    vertical-align: 0.07em;
+    margin-inline: var(--space-1) var(--space-2);
+  }
+  [data-terp="page-header"] [data-terp="breadcrumbs"] a:dir(rtl)::before {
+    transform: rotate(-45deg);
   }
   [data-terp="page-header"] [data-terp="breadcrumbs"] li > :is(a, h1) {
     white-space: normal;
@@ -2780,6 +2891,13 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
 [data-terp="appshell"][data-content-width="measured"]
   [data-terp="page"] > *:not([data-terp="page-header"], [data-terp="page-summary"], [data-terp="canvas-host"]) {
   width: min(100%, var(--shell-content-max-width));
+}
+/* A measured page can keep the action and the last figure against the end of
+   its reading column. Both bands include the gutters outside that column. */
+[data-terp="appshell"][data-content-width="measured"] [data-terp="appshell-main"]
+  > [data-terp="page"]:not([data-measure="narrow"], [data-fill="workspace"])
+  > :is([data-terp="page-header"], [data-terp="page-summary"]) {
+  max-inline-size: calc(var(--page-band-max-width) + 2 * var(--shell-gutter));
 }
 /* The reach-through, for the one body child that generates no box of its own. Markdown is
    display: contents (see its rule, which used to claim no child-star selector existed in this
@@ -3164,6 +3282,140 @@ html:has([data-terp="appshell-main"] > [data-fill="workspace"] > [data-edge-to-e
   margin: 0;
   color: var(--color-status-danger);
   font-size: var(--font-size-sm);
+}
+
+/* Each illustration occupies its own layer. Text and controls always have a
+   solid surface under them, including when a long title or error wraps. */
+[data-terp="login-view"][data-sign-in] {
+  position: relative;
+  min-height: 100svh;
+  grid-template-columns: minmax(0, 1fr);
+  isolation: isolate;
+  padding: clamp(var(--space-4), 4vw, var(--space-10));
+}
+[data-sign-in] > [data-part="login-art"] {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  color: var(--color-brand-primary-contrast);
+  background: var(--color-brand-primary);
+}
+[data-part="login-art"] svg { width: 100%; height: 100%; display: block; }
+[data-sign-in] > [data-terp="login-card"] {
+  position: relative;
+  max-width: 27rem;
+  grid-template-columns: minmax(0, 1fr);
+  padding: clamp(var(--space-4), 4vw, var(--space-10));
+  gap: var(--space-5);
+}
+[data-sign-in] [data-terp="login-brand"] {
+  font-size: var(--font-size-lg);
+  gap: var(--space-3);
+}
+[data-sign-in] [data-terp="login-title"] { font-size: var(--font-size-2xl); }
+[data-sign-in] :is([data-terp="login-form"], [data-terp="login-sso"]) { grid-template-columns: minmax(0, 1fr); }
+[data-sign-in="signal"] > [data-part="login-art"],
+[data-sign-in="compass"] > [data-part="login-art"],
+[data-sign-in="orbit"] > [data-part="login-art"] {
+  color: var(--color-sidebar-fg);
+  background: var(--color-sidebar-bg);
+}
+[data-sign-in="signal"] > [data-terp="login-card"] {
+  max-width: 25rem;
+  gap: var(--space-4);
+  padding: var(--space-6);
+  border-block-start: var(--space-1) solid var(--color-fg-accent);
+}
+[data-sign-in="signal"] [data-terp="login-brand"] {
+  font-family: var(--font-family-mono);
+  letter-spacing: var(--font-letter-spacing-wide);
+  text-transform: uppercase;
+}
+[data-sign-in="petals"] [data-terp="login-brand"],
+[data-sign-in="leaves"] [data-terp="login-brand"],
+[data-sign-in="masthead"] [data-terp="login-brand"] {
+  flex-direction: column;
+  text-align: center;
+  font-size: var(--font-size-xl);
+  --shell-brand-size: 3rem;
+}
+:is([data-sign-in="petals"], [data-sign-in="masthead"], [data-sign-in="leaves"]) [data-terp="login-title"] {
+  font-size: var(--font-size-xl);
+  text-align: center;
+}
+:is([data-sign-in="masthead"], [data-sign-in="leaves"]) > [data-part="login-art"] {
+  color: var(--color-fg-accent);
+  background: var(--color-bg-canvas);
+}
+[data-sign-in="masthead"] > [data-part="login-art"] { inset-block-end: auto; height: clamp(8rem, 26vh, 18rem); }
+[data-sign-in="masthead"] > [data-part="login-art"] svg { margin-inline: auto; max-width: 54rem; }
+[data-terp="login-view"][data-sign-in="masthead"] {
+  align-items: start;
+  padding-block-start: clamp(8rem, 26vh, 18rem);
+}
+[data-sign-in="masthead"] > [data-terp="login-card"] {
+  border: 0;
+  box-shadow: none;
+  background: var(--color-bg-canvas);
+}
+[data-sign-in="masthead"] [data-terp="login-brand"] {
+  flex-direction: row;
+  justify-content: center;
+  padding-block-end: var(--space-4);
+  border-block-end: var(--border-width-thin) solid var(--color-border-strong);
+}
+[data-sign-in="weave"] > [data-part="login-art"] { inset-block-end: 55%; }
+[data-sign-in="weave"] > [data-terp="login-card"] { border-block-start: var(--space-2) solid var(--color-fg-accent); }
+[data-sign-in="leaves"] > [data-terp="login-card"] { box-shadow: none; }
+@media (min-width: 54rem) {
+  [data-terp="login-view"]:is([data-sign-in="coast"], [data-sign-in="orbit"]) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    background: var(--color-bg-surface);
+    padding: var(--space-6) 0;
+  }
+  [data-sign-in="coast"] > [data-part="login-art"] { inset-inline-end: 50%; }
+  [data-sign-in="coast"] > [data-terp="login-card"] { grid-column: 2; }
+  [data-sign-in="orbit"] > [data-part="login-art"] { inset-inline-start: 50%; }
+  :is([data-sign-in="coast"], [data-sign-in="orbit"]) > [data-terp="login-card"] {
+    box-shadow: none;
+    border: 0;
+  }
+  [data-sign-in="petals"] > [data-terp="login-card"] {
+    justify-self: end;
+    margin-inline-end: 4vw;
+    max-width: min(45%, 27rem);
+  }
+  [data-terp="login-view"][data-sign-in="compass"] {
+    grid-template-columns: minmax(0, 26rem) minmax(0, 30rem);
+    justify-content: center;
+    align-content: center;
+  }
+  [data-sign-in="compass"] > [data-part="login-art"] {
+    position: relative;
+    place-self: stretch;
+    border-start-start-radius: var(--radius-container);
+    border-end-start-radius: var(--radius-container);
+  }
+  [data-sign-in="compass"] > [data-part="login-art"] svg { position: absolute; }
+  [data-sign-in="compass"] > [data-terp="login-card"] {
+    max-width: none;
+    border-start-start-radius: 0;
+    border-end-start-radius: 0;
+  }
+}
+@media (max-width: 53.999rem) {
+  [data-terp="login-view"]:is([data-sign-in="coast"], [data-sign-in="compass"], [data-sign-in="orbit"], [data-sign-in="petals"]) {
+    align-items: start;
+    padding-block-start: clamp(8rem, 24svh, 15rem);
+  }
+  :is([data-sign-in="coast"], [data-sign-in="compass"], [data-sign-in="orbit"], [data-sign-in="petals"]) > [data-part="login-art"] {
+    height: clamp(12rem, 32svh, 19rem);
+  }
+  [data-sign-in="leaves"] > [data-part="login-art"] { height: 14rem; }
+}
+@media (forced-colors: active) {
+  [data-part="login-art"] { visibility: hidden; }
 }
 
 /* The profile screen ------------------------------------------------------- */
@@ -3789,7 +4041,7 @@ input[data-terp="input"][type="password"]::-ms-reveal {
 
 /* A linked record title reads like the row's label. The anchor stays in the tab order;
    secondary links and buttons keep their own targets and treatments. */
-:is([data-terp="dataview-row"], [data-terp="dataview-card"]):has(${recordAnchor}) {
+:is([data-terp="dataview-row"], [data-terp="dataview-card"], [data-terp="resource-list-row"]):has(${recordAnchor}) {
   cursor: pointer;
 }
 ${recordLinkWrapper}, ${recordAnchor} {
@@ -3832,8 +4084,8 @@ ${recordLinkWrapper}, ${recordAnchor} {
   font-weight: var(--font-weight-semibold);
   color: var(--color-fg-muted);
   background: var(--color-bg-subtle);
-  text-transform: none;
-  letter-spacing: 0;
+  text-transform: var(--table-heading-case);
+  letter-spacing: var(--table-heading-spacing);
   border-bottom: var(--border-width-thin) solid var(--color-border-subtle);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
@@ -4042,6 +4294,63 @@ th[data-terp="dataview-actions-cell"] > span {
   border: var(--border-width-thin) solid var(--color-border-subtle);
   border-radius: var(--radius-container);
   box-shadow: var(--shadow-surface);
+}
+/* Let the available track decide how many cards fit, including inside a split page. */
+[data-terp="dataview-card-list"][data-layout="grid"] {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr));
+  gap: var(--space-4);
+}
+/* For n tracks the gap is shared by the n cards. The minimum wins on a
+   narrow track, including a split screen on a wide viewport. */
+[data-terp="dataview-card-list"][data-columns="two"] {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, max(17rem, (100% - var(--space-4)) / 2)), 1fr));
+}
+[data-terp="dataview-card-list"][data-columns="three"] {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, max(17rem, (100% - 2 * var(--space-4)) / 3)), 1fr));
+}
+[data-terp="dataview-card-list"][data-columns="four"] {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, max(15rem, (100% - 3 * var(--space-4)) / 4)), 1fr));
+}
+[data-terp="dataview-card-list"][data-layout="list"] [data-terp="dataview-card-body"] {
+  container-type: inline-size;
+}
+[data-terp="dataview-card-list"][data-layout="list"] [data-terp="dataview-card"] {
+  padding: var(--space-4) var(--space-5);
+}
+@container not ${NARROW_VIEWPORT} {
+  [data-terp="dataview-card-list"][data-layout="list"] [data-terp="dataview-card-fields"] {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 3fr);
+    gap: var(--space-4);
+    align-items: center;
+  }
+  [data-terp="dataview-card-list"][data-layout="list"] [data-terp="dataview-card-fields"] > dl {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+    gap: var(--space-3);
+  }
+  [data-terp="dataview-card-list"][data-layout="list"] [data-terp="dataview-card-meta"] {
+    grid-column: auto;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-1);
+  }
+}
+[data-terp="dataview-card-list"][data-layout="grid"] > li {
+  display: grid;
+  min-width: 0;
+}
+[data-terp="dataview-card-list"][data-layout="grid"] [data-terp="dataview-card"] {
+  align-content: start;
+  min-width: 0;
+  padding: var(--card-padding);
+  border-width: var(--card-border-width);
+}
+[data-terp="dataview-card-list"][data-layout="grid"] [data-terp="dataview-card-fields"] {
+  gap: var(--space-3);
+}
+[data-terp="dataview-card-list"][data-layout="grid"] [data-terp="dataview-card-title"] {
+  font-size: var(--font-size-lg);
+}
+[data-terp="dataview-card-list"][data-layout="grid"] [data-terp="dataview-card-fields"] > dl {
+  row-gap: var(--space-2);
 }
 [data-terp="dataview-card"][data-clickable="true"] {
   cursor: pointer;
@@ -4524,8 +4833,9 @@ input[data-terp="input"][role="combobox"] {
   gap: var(--space-1);
   padding: var(--space-1);
   border: var(--border-width-thin) solid var(--color-border-strong);
+  border-block-end-width: clamp(1px, var(--field-baseline-width), 4px);
   /* It wraps onto rows, so it is capped like a textarea's corner (see the text controls). */
-  border-radius: min(var(--radius-control), var(--radius-container));
+  border-radius: min(var(--radius-field), var(--radius-container));
   background: var(--color-bg-surface);
 }
 [data-terp="combobox-field"][data-multiple="true"] > [data-terp="input"] {
@@ -5399,6 +5709,11 @@ button[data-terp="input"][data-placeholder="true"] {
   min-width: 0;
   color: var(--color-fg-default);
 }
+[data-terp="stat-icon"] {
+  display: inline-flex;
+  vertical-align: middle;
+  margin-inline-end: var(--space-2);
+}
 [data-terp="stat-label"] {
   color: var(--color-fg-muted);
   font-size: var(--font-size-sm);
@@ -5538,6 +5853,1197 @@ button[data-terp="input"][data-placeholder="true"] {
 [data-terp="stat-group"] [data-terp="stat-label"] {
   overflow-wrap: anywhere;
 }
+/* Both layouts keep the label before its value and can wrap without clipping a long value. */
+[data-terp="stat-group"][data-layout] {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  gap: var(--space-3);
+  align-items: stretch;
+}
+[data-terp="stat-group"][data-layout] > [data-terp="stat"]:has(> [data-terp="stat-value"]) {
+  box-sizing: border-box;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  padding-block: var(--space-2);
+}
+[data-terp="stat-group"][data-layout] > [data-terp="stat"] > [data-terp="stat-value"] {
+  font-size: var(--font-size-xl);
+}
+[data-terp="stat-group"][data-layout="columns"] > [data-terp="stat"] {
+  border-block-start: var(--border-width-thick) solid var(--color-border-strong);
+}
+[data-terp="stat-group"][data-layout="columns"] > [data-terp="stat"][data-headline] {
+  border-block-start-color: var(--color-fg-accent);
+}
+[data-terp="stat-group"][data-layout="tiles"] > [data-terp="stat"] {
+  background: var(--color-bg-surface);
+  border: var(--card-border-width) solid var(--color-border-subtle);
+  border-radius: var(--radius-container);
+  padding: var(--space-4);
+  box-shadow: var(--shadow-surface);
+}
+/* A layout choice changes placement and hierarchy. Colour, type and corner
+   roles continue to come from the selected palette and the app's sheet. */
+[data-terp="appshell"][data-composition] [data-terp="appshell-brand-title"] {
+  font-size: var(--font-size-lg);
+  letter-spacing: var(--font-letter-spacing-tight);
+}
+[data-terp="appshell"][data-composition="console"] [data-terp="appshell-brand-title"] {
+  font-family: var(--font-family-mono);
+  font-size: var(--font-size-sm);
+  text-transform: uppercase;
+}
+[data-terp="appshell"][data-composition="index"] [data-terp="appshell-brand-title"],
+[data-terp="appshell"][data-composition="report"] [data-terp="appshell-brand-title"] {
+  font-size: var(--font-size-xl);
+}
+[data-terp="appshell"]:is([data-composition="dashboard"], [data-composition="report"],
+  [data-composition="board"])[data-nav-placement="header"] [data-terp="appshell-nav"] {
+  justify-content: flex-end;
+}
+[data-terp="appshell"][data-composition="monitor"][data-nav-placement="header"] [data-terp="appshell-nav"] {
+  justify-content: center;
+}
+[data-terp="appshell"][data-composition="index"][data-nav-placement="header"] [data-terp="appshell-header"] {
+  justify-content: space-between;
+  flex-direction: column;
+  align-items: center;
+  padding-block: var(--space-4);
+  gap: var(--space-3);
+}
+[data-terp="appshell"][data-composition="index"][data-nav-placement="header"] [data-terp="appshell-nav-list"] {
+  justify-content: center;
+}
+[data-terp="appshell"][data-composition="index"] [data-terp="appshell-brand-title"] {
+  font-size: var(--font-size-2xl);
+}
+[data-terp="appshell"][data-composition="gallery"] [data-terp="appshell-nav"] a {
+  min-block-size: var(--space-12);
+  gap: var(--space-3);
+}
+[data-terp="appshell"][data-composition="gallery"] [data-terp="appshell-brand-row"] {
+  margin-block-end: var(--space-5);
+}
+[data-terp="page"][data-composition] [data-terp="dataview-card-title"] {
+  min-width: 0;
+}
+[data-terp="page"][data-composition] :is([data-record-title], [data-terp="stat-label"]) [data-terp="icon"] {
+  flex: none;
+}
+[data-terp="page"][data-composition] [data-record-title] [data-terp="icon"] > svg {
+  width: 100%;
+  height: 100%;
+}
+[data-terp="page"][data-composition] [data-terp="stat-icon"] {
+  color: var(--color-fg-accent);
+}
+/* Dashboard. The lead measure gets the strongest surface. */
+[data-terp="page"][data-composition="dashboard"] [data-terp="stat-group"][data-layout="tiles"] > [data-terp="stat"] {
+  padding: var(--space-5);
+  gap: var(--space-3);
+}
+[data-terp="page"][data-composition="dashboard"] [data-terp="stat-group"][data-layout="tiles"] > [data-headline]:has(> [data-terp="stat-value"]:last-child) {
+  background: var(--color-brand-primary);
+  border-color: var(--color-brand-primary);
+}
+[data-terp="page"][data-composition="dashboard"] [data-terp="stat-group"][data-layout="tiles"] > [data-headline]:has(> [data-terp="stat-value"]:last-child)
+  > :is([data-terp="stat-value"], [data-terp="stat-label"]),
+[data-terp="page"][data-composition="dashboard"] [data-terp="stat-group"][data-layout="tiles"] > [data-headline]:has(> [data-terp="stat-value"]:last-child) [data-terp="stat-icon"] {
+  color: var(--color-brand-primary-contrast);
+}
+[data-terp="page"][data-composition="dashboard"] [data-terp="stat-group"][data-layout="tiles"] [data-terp="stat-value"] {
+  font-size: var(--font-size-2xl);
+}
+/* Index. A numbered register with one rule between entries. */
+[data-composition="index"] [data-terp="dataview-card-list"] {
+  counter-reset: entry;
+  gap: 0;
+}
+[data-composition="index"] [data-terp="dataview-card-list"]:not([data-layout="grid"]) [data-terp="dataview-card"] {
+  counter-increment: entry;
+  background: var(--color-bg-canvas);
+  border: 0;
+  border-block-end: var(--border-width-thin) solid var(--color-border-default);
+  border-radius: 0;
+  box-shadow: none;
+  padding: var(--space-5) 0;
+}
+[data-composition="index"] [data-terp="dataview-card-list"]:not([data-layout="grid"]) [data-terp="dataview-card-main"]::before {
+  content: counter(entry, decimal-leading-zero);
+  font-family: var(--font-family-mono);
+  font-size: var(--font-size-caption);
+  color: var(--color-fg-muted);
+  padding-block-start: var(--space-2);
+  margin-inline-end: var(--space-3);
+}
+[data-composition="index"] [data-terp="dataview-card-title"] {
+  font-family: var(--font-family-heading);
+  font-size: var(--font-size-xl);
+}
+@container not ${NARROW_VIEWPORT} {
+  [data-composition="index"] [data-terp="dataview-card-list"][data-layout="list"] [data-terp="dataview-card-fields"] {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  }
+}
+/* Console. Keep counts next to the heading on wide, dense screens. */
+[data-composition="console"] [data-terp="dataview-table"] {
+  font-variant-numeric: tabular-nums;
+}
+[data-composition="console"] [data-terp="dataview-row"]:nth-child(even):not([data-selected], [data-tone], :hover, :focus-within) td {
+  background: var(--color-bg-canvas);
+}
+[data-composition="console"] [data-terp="stat-value"] {
+  font-family: var(--font-family-mono);
+}
+[data-terp="appshell-main"]:has(> [data-terp="page"]:is([data-composition], [data-form-layout], [data-detail-layout]):not([data-fill])) {
+  container-type: inline-size;
+}
+@container (min-width: 56rem) {
+  [data-terp="appshell-main"] > [data-terp="page"][data-composition="console"]:has(> [data-terp="page-summary"] + [data-terp="dataview"]:last-child) {
+    grid-template-columns: minmax(16rem, 1fr) minmax(0, 3fr);
+    align-items: center;
+  }
+  [data-terp="appshell-main"] > [data-terp="page"][data-composition="console"]:has(> [data-terp="page-summary"] + [data-terp="dataview"]:last-child)
+    > :is([data-terp="page-summary"], [data-terp="page-header"]) {
+    margin: 0;
+    padding: var(--space-2);
+  }
+  [data-composition="console"] > [data-terp="dataview"] { grid-column: 1 / -1; }
+  [data-composition="console"] [data-terp="stat-group"] { justify-content: space-around; }
+}
+/* Gallery and monitor. Bring the source above the details. */
+[data-composition="gallery"] [data-terp="dataview-card-list"][data-layout="grid"] [data-terp="dataview-card-title"] {
+  font-size: var(--font-size-lg);
+}
+[data-composition="gallery"] [data-record-title] [data-terp="icon"] {
+  padding: var(--space-3);
+  box-sizing: content-box;
+  background: var(--color-brand-primary-soft);
+  color: var(--color-fg-accent);
+  border-radius: var(--radius-full);
+}
+[data-composition="gallery"] [data-terp="dataview-card-list"][data-layout="grid"] [data-terp="dataview-card-fields"] {
+  gap: var(--space-5);
+}
+[data-composition="gallery"] [data-terp="dataview-card-list"][data-layout="grid"] [data-terp="dataview-card-fields"] > dl {
+  row-gap: var(--space-3);
+}
+[data-composition="gallery"] [data-terp="dataview-card-meta"] > dd {
+  text-align: end;
+}
+[data-terp="page"][data-composition="monitor"] [data-terp="stat-group"][data-layout="tiles"] > [data-terp="stat"] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: var(--space-2);
+  padding: var(--space-5);
+}
+[data-terp="page"][data-composition="monitor"] [data-terp="stat-group"][data-layout] [data-terp="stat-value"] {
+  font-size: var(--font-size-2xl);
+}
+[data-composition="monitor"] [data-terp="dataview-card-list"][data-layout="grid"] [data-terp="dataview-card-fields"] {
+  text-align: center;
+  gap: var(--space-4);
+}
+[data-composition="monitor"] [data-terp="dataview-card-list"][data-layout="grid"] [data-terp="dataview-card-fields"] > dl {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 6rem), 1fr));
+  border-block-start: var(--border-width-thin) solid var(--color-border-default);
+  padding-block-start: var(--space-3);
+}
+[data-composition="monitor"] [data-terp="dataview-card-list"][data-layout="grid"] [data-terp="dataview-card-meta"] {
+  grid-template-columns: minmax(0, 1fr);
+  grid-column: auto;
+  gap: var(--space-2);
+}
+/* A reading column beside the collection. Only the single-collection
+   overview changes tracks. Other page children retain their full line. */
+@container (min-width: 60rem) {
+  [data-terp="appshell-main"] > [data-terp="page"][data-composition="report"]:has(> [data-terp="page-summary"] + [data-terp="dataview"]:last-child) {
+    grid-template-columns: minmax(13rem, 1fr) minmax(0, 3fr);
+    grid-template-rows: auto 1fr;
+    column-gap: var(--space-10);
+  }
+  [data-terp="appshell-main"] > [data-terp="page"][data-composition="report"]:has(> [data-terp="page-summary"] + [data-terp="dataview"]:last-child)
+    > :is([data-terp="page-header"], [data-terp="page-summary"]) {
+    grid-column: 1;
+    margin: 0;
+    padding: 0;
+    align-content: flex-start;
+  }
+  [data-terp="page"][data-composition="report"] > [data-terp="page-header"] {
+    row-gap: var(--space-4);
+  }
+  [data-terp="page"][data-composition="report"] > [data-terp="page-summary"] + [data-terp="dataview"]:last-child {
+    grid-column: 2;
+    grid-row: 1 / 3;
+  }
+  [data-terp="page"][data-composition="report"] [data-terp="stat-group"]:not([data-layout]) {
+    display: grid;
+    gap: var(--space-4);
+  }
+  [data-terp="page"][data-composition="report"] [data-terp="stat-group"]:not([data-layout]) > [data-terp="stat"]:has(> [data-terp="stat-value"]) {
+    flex-direction: column;
+    padding-block-start: var(--space-4);
+    border-block-start: var(--border-width-thin) solid var(--color-border-default);
+  }
+  [data-terp="page"][data-composition="report"] [data-terp="stat-group"]:not([data-layout]) [data-terp="stat-value"] {
+    font-family: var(--font-family-heading);
+    font-size: var(--font-size-2xl);
+  }
+}
+[data-composition="report"] [data-terp="dataview-card-list"][data-layout="grid"] [data-terp="dataview-card-title"] {
+  font-family: var(--font-family-heading);
+  font-size: var(--font-size-xl);
+}
+/* Inspect a record without leaving the collection. */
+[data-terp="dataview-inspector"] {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(17rem, 2fr);
+  align-items: start;
+  gap: var(--space-5);
+}
+[data-terp="dataview-inspector"] > * { min-width: 0; }
+[data-terp="dataview-inspector"] [data-terp="dataview-card-list"][data-layout="list"] [data-terp="dataview-card"] {
+  padding: var(--space-3) var(--space-4);
+}
+[data-terp="dataview-inspector"] [data-terp="dataview-card-main"] { align-items: center; }
+[data-terp="dataview-inspector"] [data-terp="dataview-card-fields"] > dl {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr));
+  gap: var(--space-2);
+}
+[data-terp="dataview-inspector"] [data-terp="dataview-card-fields"] [data-terp="dataview-card-meta"] {
+  grid-column: auto;
+  grid-template-columns: minmax(0, 1fr);
+}
+[data-terp="dataview"]:has([data-terp="dataview-inspector"]) { container-type: inline-size; }
+@container (max-width: 44rem) {
+  [data-terp="dataview-inspector"] { grid-template-columns: minmax(0, 1fr); }
+}
+/* Board lanes group only the current result page and wrap before they squeeze a card. */
+[data-terp="dataview-board"] {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+  align-items: start;
+  gap: var(--space-4);
+}
+[data-terp="dataview-board"] > section {
+  min-width: 0;
+  padding: var(--space-3);
+  border-radius: var(--radius-container);
+  background: var(--color-bg-subtle);
+}
+[data-terp="dataview-board"] h2 {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--font-size-base);
+  font-family: var(--font-family-heading);
+  font-weight: var(--font-weight-heading);
+  color: var(--color-fg-default);
+  margin: var(--space-1) var(--space-1) var(--space-4);
+  overflow-wrap: anywhere;
+}
+[data-terp="dataview-board"] h2 span {
+  font-size: var(--font-size-caption);
+  color: var(--color-fg-muted);
+  background: var(--color-bg-surface);
+  border-radius: var(--radius-full);
+  padding: var(--space-1) var(--space-2);
+}
+[data-terp="dataview-board"] [data-terp="dataview-card"] {
+  padding: var(--card-padding);
+  border-width: var(--card-border-width);
+  box-shadow: var(--shadow-surface);
+}
+[data-terp="dataview-board"] [data-terp="dataview-card-fields"] { gap: var(--space-3); }
+/* A record trail above the title keeps the title independent of the number
+   of parents. On phones the existing single back action already does this. */
+@container not ${NARROW_VIEWPORT} {
+  [data-terp="page"][data-composition]:not([data-composition="console"], [data-composition="board"])
+    [data-terp="page-header"] [data-terp="breadcrumbs"] ol:has(li + li) {
+    display: flex;
+    flex-wrap: wrap;
+    row-gap: var(--space-2);
+  }
+  [data-terp="page"][data-composition]:not([data-composition="console"], [data-composition="board"])
+    [data-terp="page-header"] [data-terp="breadcrumbs"] li + li:last-child:has(h1) {
+    flex-basis: 100%;
+  }
+  [data-terp="page"][data-composition]:not([data-composition="console"], [data-composition="board"])
+    [data-terp="page-header"] [data-terp="breadcrumbs"] li:nth-last-child(2) [data-terp="breadcrumbs-separator"] {
+    display: none;
+  }
+  [data-terp="page"][data-composition] [data-terp="page-header"]:has([data-terp="breadcrumbs"] li + li)
+    > [data-terp="page-actions"] {
+    align-self: flex-end;
+  }
+}
+[data-terp="page"][data-composition="inspector"] [data-terp="stat-group"][data-layout="columns"] > [data-terp="stat"] {
+  border-block-start: 0;
+  padding-inline-start: var(--space-4);
+  border-inline-start: var(--border-width-base) solid var(--color-border-default);
+}
+[data-terp="page"][data-composition="inspector"] [data-terp="stat-group"][data-layout="columns"] > [data-headline] {
+  border-inline-start-color: var(--color-fg-accent);
+}
+[data-terp="page"][data-composition="index"] [data-terp="stat-group"][data-layout="columns"] > [data-terp="stat"] {
+  border-block-start: 0;
+  padding-block: var(--space-3);
+}
+[data-terp="page"][data-composition="index"] [data-terp="stat-group"][data-layout="columns"] [data-terp="stat-value"] {
+  font-size: var(--font-size-2xl);
+}
+/* Each destination stays a single link, in reading order. Empty slots in
+   compact layouts need no placeholder track. */
+[data-hub-layout] [data-terp="hubcard-body"] {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+[data-hub-layout] [data-terp="hubcard-heading"] { min-width: 0; }
+[data-hub-layout] [data-terp="hubcard-heading"]::after {
+  content: "";
+  margin-inline-start: auto;
+  inline-size: .45rem;
+  block-size: .45rem;
+  border-block-start: 2px solid currentColor;
+  border-inline-end: 2px solid currentColor;
+  transform: rotate(45deg);
+  flex: none;
+}
+[data-hub-layout] [data-terp="hubcard-heading"]:dir(rtl)::after { transform: rotate(-45deg); }
+[data-hub-layout] [data-terp="hubcard"]:is(:hover, :focus-within) [data-terp="hubcard-title"] {
+  color: var(--color-fg-accent);
+}
+[data-hub-layout]:is([data-hub-layout="register"],[data-hub-layout="rows"],[data-hub-layout="chapters"],
+  [data-hub-layout="feature"]) {
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-rows: auto;
+}
+[data-hub-layout] [data-terp="hubcard-body"] {
+  min-height: 0;
+  grid-template-rows: auto;
+}
+[data-hub-layout] [data-empty="true"] { display: none; }
+[data-hub-layout="feature"] [data-terp="hubcard-stat"],
+[data-hub-layout="metrics"] [data-terp="hubcard-stat"] {
+  color: var(--color-fg-accent);
+  font-size: var(--font-size-xl);
+}
+[data-hub-layout="feature"] [data-terp="hubcard"]:first-child [data-terp="hubcard-body"] {
+  background: var(--color-bg-subtle);
+  padding: clamp(var(--space-4), 3vw, var(--space-8));
+  align-content: space-between;
+  gap: var(--space-4);
+}
+:is([data-hub-layout="feature"], [data-hub-layout="split"]) [data-terp="hubcard"]:first-child [data-terp="hubcard-title"] {
+  font-size: var(--font-size-2xl);
+}
+[data-hub-layout="feature"] [data-terp="hubcard"]:first-child [data-terp="hubcard-heading"] {
+  flex-wrap: wrap;
+  row-gap: var(--space-6);
+  align-items: center;
+}
+[data-hub-layout="feature"] [data-terp="hubcard"]:first-child [data-terp="hubcard-icon"] {
+  background: none;
+  width: 100%;
+  justify-content: flex-start;
+  font-size: var(--font-size-2xl);
+}
+[data-hub-layout="feature"] [data-terp="hubcard"]:first-child [data-terp="hubcard-stat"] {
+  font-size: var(--font-size-2xl);
+  margin-block-start: var(--space-3);
+}
+@container (min-width: 46rem) {
+  [data-hub-layout="feature"]:has(> :nth-child(2)) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  [data-hub-layout="feature"]:has(> :nth-child(3)) > :first-child { grid-row: span 2; }
+  [data-hub-layout="feature"]:has(> :nth-child(4)):has(> :last-child:nth-child(even)) > :last-child {
+    grid-column: 1 / -1;
+  }
+}
+[data-hub-layout="register"], [data-hub-layout="rows"] { gap: 0; counter-reset: destination; }
+:is([data-hub-layout="register"], [data-hub-layout="rows"]) [data-terp="hubcard-body"] {
+  box-shadow: none;
+  border-width: 0 0 var(--border-width-thin);
+  border-radius: 0;
+}
+[data-hub-layout="register"] [data-terp="hubcard-body"] {
+  counter-increment: destination;
+  padding: var(--space-6) var(--space-1);
+  grid-template-columns: auto minmax(0, 1fr);
+  background: var(--color-bg-canvas);
+}
+[data-hub-layout="register"] [data-terp="hubcard-body"]::before {
+  content: counter(destination, decimal-leading-zero);
+  font-size: var(--font-size-caption);
+  font-family: var(--font-family-mono);
+  color: var(--color-fg-muted);
+  align-self: center;
+}
+[data-hub-layout="register"] :is([data-terp="hubcard-description"], [data-terp="hubcard-stat"]) {
+  grid-column: 2;
+}
+[data-hub-layout="register"] [data-terp="hubcard-icon"] { background: none; width: auto; }
+:is([data-hub-layout="register"], [data-hub-layout="chapters"]) [data-terp="hubcard-title"] {
+  font-size: var(--font-size-xl);
+}
+[data-hub-layout="rows"] [data-terp="hubcard-body"] { padding: var(--space-2) var(--space-3); }
+[data-hub-layout="rows"] > :nth-child(even) [data-terp="hubcard-body"] { background: var(--color-bg-subtle); }
+[data-hub-layout="rows"] [data-terp="hubcard-stat"] {
+  font-family: var(--font-family-mono);
+  color: var(--color-fg-accent);
+}
+@container (min-width: 44rem) {
+  [data-hub-layout="register"] [data-terp="hubcard-body"] {
+    grid-template-columns: auto minmax(0, 2fr) minmax(0, 2fr) minmax(0, 1fr);
+    gap: var(--space-5);
+    align-items: center;
+  }
+  [data-hub-layout="register"] [data-terp="hubcard-body"] > :is([data-terp="hubcard-description"], [data-terp="hubcard-stat"]) {
+    grid-column: auto;
+  }
+  [data-hub-layout="rows"] [data-terp="hubcard-body"] {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) minmax(0, 1fr);
+    gap: var(--space-4);
+    align-items: center;
+  }
+  :is([data-hub-layout="rows"], [data-hub-layout="register"]) [data-terp="hubcard-stat"] {
+    grid-column-end: -1;
+    justify-self: end;
+    text-align: end;
+  }
+}
+[data-hub-layout="launcher"] [data-terp="hubcard-body"] {
+  text-align: center;
+  justify-items: center;
+  grid-template-rows: auto 1fr auto;
+  padding: var(--space-6);
+  gap: var(--space-4);
+}
+[data-hub-layout="launcher"] [data-terp="hubcard-heading"] { flex-direction: column; }
+[data-hub-layout="launcher"] [data-terp="hubcard-heading"]::after { content: none; }
+[data-hub-layout="launcher"] [data-terp="hubcard-icon"] {
+  width: 4rem;
+  height: 4rem;
+  border-radius: 32%;
+  font-size: var(--font-size-2xl);
+  color: var(--color-brand-primary-contrast);
+  background: var(--color-brand-primary);
+}
+[data-hub-layout="launcher"] [data-terp="hubcard-stat"]:not(:has(*)) {
+  color: var(--color-fg-accent);
+  background: var(--color-brand-primary-soft);
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-full);
+}
+[data-hub-layout="split"] { grid-auto-rows: auto; }
+[data-hub-layout="split"] [data-terp="hubcard-body"] { border-inline-start: var(--space-1) solid var(--color-fg-accent); }
+[data-hub-layout="split"] > :first-child { grid-column: 1 / -1; }
+[data-hub-layout="split"] > :first-child [data-terp="hubcard-body"] { padding: var(--space-6); }
+@container (min-width: 44rem) {
+  [data-hub-layout="split"]:has(> :nth-child(3)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  [data-hub-layout="split"] > :first-child [data-terp="hubcard-body"] {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+    align-items: center;
+  }
+  [data-hub-layout="split"] > :first-child [data-terp="hubcard-stat"] {
+    grid-area: 1 / 2 / span 2;
+    justify-self: end;
+    font-size: var(--font-size-xl);
+  }
+  [data-terp="page"]:has(> [data-terp="page-header"] + [data-hub-layout="chapters"]:last-child) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+    align-items: start;
+  }
+}
+[data-hub-layout="chapters"] [data-terp="hubcard-body"] {
+  border: 0;
+  padding: var(--space-6);
+  background: var(--color-bg-surface);
+  gap: var(--space-3);
+}
+[data-hub-layout="chapters"] [data-terp="hubcard-heading"] { flex-direction: row-reverse; }
+[data-hub-layout="chapters"] [data-terp="hubcard-heading"]::after { content: none; }
+[data-hub-layout="chapters"] [data-terp="hubcard-icon"] { margin-inline-start: auto; border-radius: var(--radius-full); }
+[data-hub-layout="metrics"] [data-terp="hubcard-body"] { padding: var(--space-6); gap: var(--space-4); }
+[data-hub-layout="metrics"] [data-terp="hubcard-stat"] {
+  grid-row: 1;
+  font-size: var(--font-size-2xl);
+}
+[data-hub-layout="metrics"] [data-terp="hubcard-icon"] { border-radius: var(--radius-full); }
+[data-hub-layout="board"] [data-terp="hubcard-body"] { padding: 0; gap: 0; grid-template-rows: auto 1fr auto; }
+[data-hub-layout="board"] [data-terp="hubcard-heading"] {
+  padding: var(--space-3);
+  background: var(--color-bg-subtle);
+  border-block-start: var(--space-1) solid var(--color-fg-accent);
+}
+[data-hub-layout="board"] [data-terp="hubcard-description"] { padding: var(--space-4); }
+[data-hub-layout="board"] [data-terp="hubcard-stat"] { padding: var(--space-4); }
+/* FormPage owns these layouts. Only a narrow field stack can be rearranged.
+   Every field keeps its real label, control and feedback together. */
+[data-terp="field-label-text"] > [data-terp="icon"],
+[data-terp="card-title"] > [data-terp="icon"] {
+  margin-inline-end: var(--space-2);
+  vertical-align: -.16em;
+  color: var(--color-fg-accent);
+}
+[data-terp="page"][data-form-layout][data-measure="narrow"]:has(> form) {
+  inline-size: 100%;
+  max-inline-size: 38rem;
+  margin-inline: auto;
+  overflow-wrap: anywhere;
+}
+[data-form-layout] > [data-terp="page-header"] [data-terp="page-description"] {
+  display: block;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  flex-basis: 100%;
+  line-height: var(--font-line-height-base);
+}
+[data-form-layout] > [data-terp="page-header"] [data-terp="page-meta"] {
+  display: flex;
+  flex-wrap: wrap;
+}
+[data-form-layout] > ${fieldForm} > [data-terp="field"] :is([data-terp="field-body"], [data-terp="field-label"]) {
+  min-inline-size: 0;
+}
+[data-form-layout] > ${fieldForm} > [data-terp="page-actions"] {
+  border-block-start: 0;
+  padding-block-start: var(--space-1);
+}
+
+/* Panel. Give the primary action its own end of the form. */
+[data-form-layout="panel"] > ${fieldForm} {
+  border-block-start: var(--border-width-thick) solid var(--color-fg-accent);
+  gap: var(--space-5);
+}
+[data-form-layout="panel"] > ${fieldForm} > [data-terp="page-actions"] {
+  justify-content: space-between;
+}
+[data-form-layout="panel"] > ${fieldForm} > [data-terp="page-actions"] > [data-terp="button"]:first-child:not(:only-child) {
+  flex: none;
+}
+
+/* Numbered fields align with a register. The digits are decorative. */
+[data-form-layout="numbered"] > ${fieldForm} {
+  background: var(--color-bg-canvas);
+  box-shadow: none;
+  border: 0;
+  padding: 0;
+  gap: var(--space-5);
+  counter-reset: form-field;
+}
+[data-form-layout="numbered"] > ${fieldForm} > [data-terp="field"] {
+  grid-template-columns: minmax(1.7rem, auto) minmax(0, 1fr);
+  column-gap: var(--space-2);
+  counter-increment: form-field;
+}
+[data-form-layout="numbered"] > ${fieldForm} > [data-terp="field"]::before {
+  content: counter(form-field, decimal-leading-zero) / "";
+  font: var(--font-size-sm) var(--font-family-mono);
+  color: var(--color-fg-accent);
+  padding-block-start: .1em;
+}
+[data-form-layout="numbered"] > ${fieldForm} > [data-terp="field"] [data-terp="icon"] { display: none; }
+[data-form-layout="numbered"] > ${fieldForm} > [data-terp="page-actions"] > [data-terp="button"]:not(:only-child) {
+  flex: none;
+}
+
+/* Aligned rows preserve a compact, easily scanned label column. */
+[data-terp="page"][data-form-layout="aligned"][data-measure="narrow"]:has(> form) {
+  max-inline-size: 48rem;
+  margin-inline: 0;
+  gap: var(--space-3);
+}
+[data-form-layout="aligned"] > ${fieldForm} {
+  padding: 0;
+  gap: 0;
+}
+[data-form-layout="aligned"] > ${fieldForm} > [data-terp="field"] {
+  padding: var(--space-3);
+}
+[data-form-layout="aligned"] > ${fieldForm} > [data-terp="field"]:nth-child(even) {
+  background: var(--color-bg-subtle);
+}
+[data-form-layout="aligned"] > ${fieldForm} > [data-terp="page-actions"] {
+  padding: var(--space-3);
+}
+@container (min-width: 32rem) {
+  [data-form-layout="aligned"] > ${fieldForm} > [data-terp="field"] > [data-terp="field-label"] {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+    gap: var(--space-4);
+  }
+  [data-form-layout="aligned"] > ${fieldForm} > [data-terp="field"] [data-terp="field-label-text"] {
+    padding-block-start: var(--space-2);
+  }
+}
+
+/* Focus. A single centred column with the main action easy to reach. */
+[data-terp="page"][data-form-layout="focus"][data-measure="narrow"]:has(> form) {
+  max-inline-size: 31rem;
+}
+[data-form-layout="focus"] > [data-terp="page-header"] [data-terp="breadcrumbs"] :is(ol, li) {
+  justify-content: center;
+  text-align: center;
+}
+[data-form-layout="focus"] > ${fieldForm} {
+  gap: var(--space-4);
+  padding: clamp(var(--space-4), 4cqi, var(--space-8));
+}
+[data-form-layout="focus"] > ${fieldForm} > [data-terp="field"] [data-terp="field-label"] {
+  gap: var(--space-2);
+}
+[data-form-layout="focus"] > ${fieldForm} > [data-terp="page-actions"] > [data-terp="button"]:last-child {
+  flex: 1 1 8rem;
+}
+
+/* Split. A separate introduction beside a plain set of controls. */
+[data-form-layout="split"] > ${fieldForm} {
+  border-inline-start: var(--border-width-thick) solid var(--color-fg-accent);
+}
+@container (min-width: 50rem) {
+  [data-terp="page"][data-form-layout="split"][data-measure="narrow"]:has(> [data-terp="page-header"] + form:last-child) {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    align-items: start;
+    column-gap: var(--space-10);
+    max-inline-size: 64rem;
+  }
+}
+
+/* Letter. Keep labels and inputs on the same reading surface as the title. */
+[data-terp="page"][data-form-layout="letter"][data-measure="narrow"]:has(> form) {
+  max-inline-size: 44rem;
+}
+[data-form-layout="letter"] > ${fieldForm} {
+  border: 0;
+  padding: 0;
+  gap: var(--space-5);
+  background: var(--color-bg-canvas);
+  box-shadow: none;
+}
+[data-form-layout="letter"] > ${fieldForm} > [data-terp="field"] [data-terp="field-label-text"] {
+  font-size: var(--font-size-base);
+}
+[data-form-layout="letter"] > ${fieldForm} > [data-terp="page-actions"] {
+  justify-content: flex-start;
+}
+[data-form-layout="letter"] > ${fieldForm} > [data-terp="page-actions"] > [data-terp="button"]:not(:only-child) {
+  flex: none;
+}
+@container (min-width: 42rem) {
+  [data-form-layout="letter"] > ${fieldForm} > [data-terp="field"] [data-terp="field-label"] {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    align-items: baseline;
+    gap: var(--space-6);
+  }
+}
+
+/* Rail. Link each label to the next without implying a completion state. */
+[data-form-layout="rail"] > ${fieldForm} {
+  border: 0;
+  box-shadow: none;
+  padding: 0;
+  background: var(--color-bg-canvas);
+  gap: 0;
+}
+[data-form-layout="rail"] > ${fieldForm} > [data-terp="field"] {
+  position: relative;
+  padding-inline-start: 2.75rem;
+  padding-block-end: var(--space-4);
+}
+[data-form-layout="rail"] > ${fieldForm} > [data-terp="field"]:has(+ [data-terp="field"])::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: 1rem;
+  inset-block: 1rem -1rem;
+  border-inline-start: var(--border-width-base) solid var(--color-border-default);
+}
+[data-form-layout="rail"] > ${fieldForm} > [data-terp="field"] [data-terp="field-label-text"]::before {
+  content: "";
+  position: absolute;
+  box-sizing: border-box;
+  inset-inline-start: 0;
+  inset-block-start: 0;
+  inline-size: 2rem;
+  block-size: 2rem;
+  border-radius: var(--radius-full);
+  background: var(--color-bg-surface);
+  border: var(--border-width-thin) solid var(--color-border-default);
+}
+[data-form-layout="rail"] > ${fieldForm} > [data-terp="field"] [data-terp="field-label-text"]:not(:has(> [data-terp="icon"]))::after {
+  content: "";
+  position: absolute;
+  inset-inline-start: .75rem;
+  inset-block-start: .75rem;
+  inline-size: .5rem;
+  block-size: .5rem;
+  border-radius: var(--radius-full);
+  background: var(--color-fg-accent);
+}
+[data-form-layout="rail"] > ${fieldForm} > [data-terp="field"]:focus-within [data-terp="field-label-text"]::before {
+  border: var(--border-width-base) solid var(--color-fg-accent);
+}
+[data-form-layout="rail"] > ${fieldForm} > [data-terp="field"] [data-terp="icon"] {
+  position: absolute;
+  inset-block-start: 1rem;
+  inset-inline-start: 1rem;
+  transform: translate(-50%, -50%);
+}
+[data-form-layout="rail"] > ${fieldForm} > [data-terp="field"] [data-terp="icon"]:dir(rtl) {
+  transform: translate(50%, -50%);
+}
+[data-form-layout="rail"] > ${fieldForm} > [data-terp="page-actions"] { padding-inline-start: 2.75rem; }
+
+/* Columns. Only a stack of fields can be split. Alerts, custom grids and
+   section cards never become a narrow cell beside a field. */
+[data-terp="page"][data-form-layout="columns"][data-measure="narrow"]:has(> form) {
+  max-inline-size: 54rem;
+  margin-inline: 0;
+}
+[data-form-layout="columns"] > ${fieldForm} > [data-terp="field"] > [data-terp="field-label"] {
+  gap: var(--space-2);
+}
+[data-form-layout="columns"] > ${fieldForm} > [data-terp="field"] [data-terp="field-label-text"] {
+  padding-block: var(--space-1);
+  font-weight: var(--font-weight-semibold);
+}
+[data-form-layout="columns"] > ${fieldForm} > [data-terp="page-actions"] > [data-terp="button"]:first-child:not(:only-child) {
+  flex: none;
+}
+@container (min-width: 42rem) {
+  [data-form-layout="columns"] > ${fieldForm}:not(:has(> :not([data-terp="field"], [data-terp="page-actions"]))) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    gap: var(--space-5);
+  }
+  [data-form-layout="columns"] > ${fieldForm} > :is(:first-child, [data-terp="page-actions"]) {
+    grid-column: 1 / -1;
+  }
+}
+
+/* DetailPage. Work with the record's own panels and leave custom sections
+   and nested controls alone. Keep the title, badges and actions in DOM order. */
+[data-detail-layout] ${recordCard} {
+  overflow-wrap: anywhere;
+}
+[data-detail-layout] ${recordCard} > [data-terp="timeline"] {
+  min-inline-size: 0;
+}
+@container (max-width: 48rem) {
+  [data-terp="page"]:is([data-detail-layout="register"], [data-detail-layout="ledger"],
+    [data-detail-layout="sidebar"], [data-detail-layout="article"], [data-detail-layout="metrics"])
+    > [data-terp="page-header"]:has(> [data-terp="page-actions"] > [data-terp="button"]:only-child)
+    [data-terp="page-meta"] {
+    flex: 1 1 auto;
+  }
+  [data-terp="page"][data-detail-layout] > [data-terp="page-header"]:has([data-terp="page-badges"])
+    > [data-terp="page-actions"]:has(> [data-terp="button"]:only-child) {
+    margin-block-start: 0;
+    max-inline-size: 100%;
+  }
+  [data-terp="page"]:is([data-detail-layout="register"], [data-detail-layout="ledger"],
+    [data-detail-layout="sidebar"], [data-detail-layout="article"], [data-detail-layout="metrics"])
+    > [data-terp="page-header"] > [data-terp="page-actions"]:has(> [data-terp="button"]:only-child) {
+    flex: 0 1 auto;
+  }
+}
+
+/* Summary. Read successive events across a wide page and down a phone. */
+[data-detail-layout="highlights"] ${recordCard} > [data-terp="timeline"] {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: var(--space-4);
+}
+[data-detail-layout="highlights"] ${recordCard} [data-terp="timeline-event"] {
+  padding-block-end: 0;
+}
+[data-detail-layout="highlights"] ${recordCard} [data-terp="timeline-event"]::before {
+  display: none;
+}
+
+/* Register. A numbered index at the side of each section on desktop. */
+[data-detail-layout="register"] { counter-reset: record-section; }
+[data-detail-layout="register"] ${recordCard} {
+  counter-increment: record-section;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  padding: var(--space-4);
+}
+[data-detail-layout="register"] ${recordCard} [data-terp="card-title"] > [data-terp="icon"] {
+  display: none;
+}
+[data-detail-layout="register"] ${recordCard} [data-terp="card-title"]::before {
+  content: counter(record-section, decimal-leading-zero) / "";
+  font: var(--font-size-sm) var(--font-family-mono);
+  color: var(--color-fg-accent);
+  margin-inline-end: var(--space-3);
+}
+@container (min-width: 46rem) {
+  [data-detail-layout="register"] ${recordCard}:has(> [data-terp="card-header"]):not(:has([data-terp="card-actions"])) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 3fr);
+    align-content: start;
+  }
+  [data-detail-layout="register"] ${recordCard} > [data-terp="card-header"] {
+    grid-row: 1;
+    align-items: flex-start;
+  }
+  [data-detail-layout="register"] ${recordCard} > :not([data-terp="card-header"]) {
+    grid-column: 2;
+  }
+}
+
+/* Ledger. A compact log for a wide, frequently consulted record. */
+[data-detail-layout="ledger"] ${recordCard} {
+  padding: var(--space-3);
+  gap: var(--space-2);
+}
+[data-detail-layout="ledger"] ${recordCard} [data-terp="card-title"] {
+  font-size: var(--font-size-sm);
+  text-transform: uppercase;
+  letter-spacing: var(--font-letter-spacing-wide);
+}
+[data-detail-layout="ledger"] ${recordCard} [data-terp="timeline-event"] {
+  padding: var(--space-2);
+}
+[data-detail-layout="ledger"] ${recordCard} [data-terp="timeline-event"]:nth-child(odd) {
+  background: var(--color-bg-subtle);
+}
+[data-detail-layout="ledger"] ${recordCard} [data-terp="timeline-event"]::before { display: none; }
+@container (min-width: 42rem) {
+  [data-detail-layout="ledger"] ${recordCard} [data-terp="timeline-event"] {
+    grid-template-columns: 1rem repeat(3, minmax(0, 1fr));
+    align-items: baseline;
+  }
+  [data-detail-layout="ledger"] ${recordCard} [data-terp="timeline-marker"] { grid-row: 1; }
+  [data-detail-layout="ledger"] ${recordCard} [data-terp="timeline-when"] { grid-column: 3; }
+  [data-detail-layout="ledger"] ${recordCard} [data-terp="timeline-detail"] {
+    grid-column: 4;
+    text-align: end;
+  }
+}
+
+/* Tiles. Each section gets a prominent pictogram, matching the home launcher. */
+[data-detail-layout="tiles"] ${recordCard} [data-terp="card-title"] {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+[data-detail-layout="tiles"] ${recordCard} [data-terp="card-title"] > [data-terp="icon"] {
+  flex: none;
+  box-sizing: content-box;
+  padding: var(--space-2);
+  margin: 0;
+  border-radius: var(--radius-full);
+  color: var(--color-brand-primary-contrast);
+  background: var(--color-brand-primary);
+}
+[data-detail-layout="tiles"] ${recordCard} > [data-terp="timeline"] {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: var(--space-3);
+}
+[data-detail-layout="tiles"] [data-terp="card"] > [data-terp="timeline"] > [data-terp="timeline-event"] {
+  padding: var(--space-3);
+  background: var(--color-bg-subtle);
+  border-radius: var(--radius-container);
+}
+[data-detail-layout="tiles"] ${recordCard} [data-terp="timeline-event"]::before { display: none; }
+
+/* Sidebar. A quiet column of facts next to the activity panel. */
+[data-detail-layout="sidebar"] ${recordCard}:has(> [data-terp="timeline"]) {
+  border-inline-start: var(--border-width-thick) solid var(--color-fg-accent);
+}
+[data-detail-layout="sidebar"] ${recordCard} [data-terp="timeline-event"] {
+  row-gap: var(--space-2);
+}
+[data-detail-layout="sidebar"] ${recordCard} > [data-terp="detail-list"] {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Article. A short reading measure, open sections and descriptive titles. */
+[data-detail-layout="article"] ${recordCard} {
+  border: 0;
+  box-shadow: none;
+  padding: var(--space-5);
+}
+[data-detail-layout="article"] ${recordCard} [data-terp="card-title"] {
+  font-size: var(--font-size-xl);
+  color: var(--color-fg-accent);
+}
+[data-detail-layout="article"] ${recordCard} [data-terp="card-title"] > [data-terp="icon"] {
+  float: inline-end;
+  margin-inline: var(--space-2) 0;
+}
+[data-detail-layout="article"] ${recordCard} [data-terp="timeline-detail"] {
+  font-size: var(--font-size-base);
+}
+
+/* Metrics. Give activity values more weight than their timestamps. */
+[data-detail-layout="metrics"] ${recordCard} [data-terp="timeline-detail"] {
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-semibold);
+  font-variant-numeric: tabular-nums;
+  color: var(--color-fg-accent);
+}
+[data-detail-layout="metrics"] ${recordCard} > [data-terp="timeline"] {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  gap: var(--space-4);
+}
+[data-detail-layout="metrics"] ${recordCard} [data-terp="timeline-event"] { padding: 0; }
+[data-detail-layout="metrics"] ${recordCard} [data-terp="timeline-event"]::before { display: none; }
+
+/* Bands. Match the structure of the board and keep header actions visible. */
+[data-detail-layout="bands"] ${recordCard} {
+  border-block-start: var(--border-width-thick) solid var(--color-fg-accent);
+}
+[data-detail-layout="bands"] ${recordCard} > [data-terp="card-header"] {
+  margin: calc(-1 * var(--card-padding)) calc(-1 * var(--card-padding)) 0;
+  padding: var(--space-3) var(--card-padding);
+  background: var(--color-bg-subtle);
+}
+
+/* A short, flat navigation can stay visible on a phone. Keep its menu for
+   account and footer actions. The desktop sidebar tokens follow the links. */
+[data-phone-links] [data-terp="appshell-column"] > [data-terp="appshell-nav"] {
+  flex: none;
+  padding: var(--space-2);
+  background: var(--color-sidebar-bg);
+}
+[data-phone-links] [data-terp="appshell-column"] > [data-terp="appshell-nav"] [data-terp="appshell-nav-list"] {
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+}
+[data-phone-links] [data-terp="appshell-column"] > [data-terp="appshell-nav"] a {
+  justify-content: center;
+  height: 100%;
+  gap: var(--space-1);
+  padding: var(--space-2);
+  min-height: 2.75rem;
+  font-size: var(--font-size-caption);
+  line-height: var(--font-line-height-snug);
+  text-align: center;
+}
+[data-phone-links] [data-terp="appshell-column"] > [data-terp="appshell-nav"] [data-terp="appshell-nav-label"] {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+[data-phone-links="top"] [data-terp="appshell-column"] > [data-terp="appshell-nav"] {
+  border-block-end: var(--border-width-thin) solid var(--color-border-subtle);
+}
+[data-phone-links="top"] [data-terp="appshell-column"] > [data-terp="appshell-nav"] [data-terp="nav-icon"] {
+  display: none;
+}
+[data-phone-links="bottom"] [data-terp="appshell-column"] > [data-terp="appshell-nav"] {
+  position: sticky;
+  inset-block-end: 0;
+  z-index: var(--z-index-sticky);
+  border-block-start: var(--border-width-thin) solid var(--color-border-subtle);
+  padding-block-end: max(var(--space-2), env(safe-area-inset-bottom));
+  max-block-size: 24dvh;
+}
+[data-phone-links="bottom"] [data-terp="appshell-column"] > [data-terp="appshell-nav"] a {
+  flex-direction: column;
+}
+/* The bottom navigation is already sticky. Keep neighboring records in
+   normal flow above it so two bars cannot occupy the same viewport edge. */
+[data-phone-links="bottom"] [data-terp="appshell-main"] > [data-terp="page-sequence"] {
+  position: static;
+}
+[data-phone-links="bottom"] [data-terp="appshell-main"] :focus {
+  scroll-margin-block-end: 26dvh;
+}
+@media (max-height: 32rem) {
+  [data-phone-links="bottom"] [data-terp="appshell-column"] > [data-terp="appshell-nav"] {
+    position: static;
+    max-block-size: none;
+  }
+}
+
+/* Generated modules use ResourceList for their short collections. Leave
+   arbitrary renderItem content and permission-gated actions in source order. */
+[data-terp="resource-list"][data-composition] [data-terp="resource-list-row"] {
+  flex-wrap: wrap;
+  min-width: 0;
+}
+[data-terp="resource-list"][data-composition] [data-terp="resource-list-row"] > div:first-of-type {
+  min-width: 0;
+  flex: 1 1 9rem;
+}
+[data-terp="resource-list"][data-composition] [data-terp="resource-list-create"] {
+  max-width: 40rem;
+}
+[data-terp="resource-list"]:is([data-composition="gallery"], [data-composition="monitor"],
+  [data-composition="board"], [data-composition="dashboard"], [data-composition="console"]) {
+  max-width: none;
+}
+[data-terp="resource-list"]:is([data-composition="gallery"], [data-composition="monitor"],
+  [data-composition="board"], [data-composition="dashboard"]) [data-terp="resource-list-items"] {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr));
+  gap: var(--space-4);
+}
+[data-terp="resource-list"]:is([data-composition="gallery"], [data-composition="monitor"]) [data-terp="resource-list-row"] {
+  flex-direction: column;
+  align-items: flex-start;
+  padding: var(--space-5);
+  gap: var(--space-5);
+}
+[data-terp="resource-list"]:is([data-composition="gallery"], [data-composition="monitor"]) [data-terp="resource-list-row"] > div:first-of-type {
+  flex: auto;
+  max-width: 100%;
+}
+[data-terp="resource-list"][data-composition="monitor"] [data-terp="resource-list-row"] {
+  align-items: center;
+  text-align: center;
+}
+[data-terp="resource-list"]:is([data-composition="index"], [data-composition="console"]) [data-terp="resource-list-items"] {
+  gap: 0;
+}
+[data-terp="resource-list"]:is([data-composition="index"], [data-composition="console"]) [data-terp="resource-list-row"] {
+  border: 0;
+  border-block-end: var(--border-width-thin) solid var(--color-border-default);
+  border-radius: 0;
+  box-shadow: none;
+}
+[data-terp="resource-list"][data-composition="index"] [data-terp="resource-list-row"] {
+  padding: var(--space-4) 0;
+  background: var(--color-bg-canvas);
+}
+[data-terp="resource-list-row"] > [data-part="monogram"] {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  min-inline-size: 2.5rem;
+  min-block-size: 2.5rem;
+  padding: var(--space-1);
+  border-radius: var(--radius-full);
+  background: var(--color-brand-primary-soft);
+  color: var(--color-fg-accent);
+  font-weight: var(--font-weight-semibold);
+  font-size: var(--font-size-sm);
+}
+[data-terp="resource-list"][data-composition="monitor"] [data-part="monogram"] {
+  background: var(--color-brand-primary);
+  color: var(--color-brand-primary-contrast);
+}
+[data-terp="resource-list-row"] > [data-part="row-number"] {
+  color: var(--color-fg-muted);
+  font-family: var(--font-family-mono);
+  font-size: var(--font-size-caption);
+}
+[data-terp="resource-list"][data-composition="console"] [data-terp="resource-list-row"] {
+  padding: var(--space-1) var(--space-3);
+}
+[data-terp="resource-list"][data-composition="console"] [data-terp="resource-list-row"]:nth-child(even) {
+  background: var(--color-bg-canvas);
+}
+[data-terp="resource-list"][data-composition="report"] {
+  margin-inline: auto;
+  width: 100%;
+}
+[data-terp="resource-list"][data-composition="inspector"] [data-terp="resource-list-row"] {
+  padding-inline-start: var(--space-5);
+  border-inline-start: var(--border-width-thick) solid var(--color-fg-accent);
+}
+[data-terp="resource-list"][data-composition="board"] [data-terp="resource-list-row"] {
+  align-items: start;
+  border-block-start: var(--border-width-thick) solid var(--color-fg-accent);
+}
+
+/* Keep the first records within reach without hiding figures or captions. */
+@container (max-width: 36rem) {
+  [data-terp="page"][data-composition] > [data-terp="page-summary"] [data-terp="stat-group"][data-layout] {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.25rem), 1fr));
+    gap: var(--space-2);
+  }
+  [data-terp="page"][data-composition] > [data-terp="page-summary"] [data-terp="stat-group"][data-layout] > [data-terp="stat"] {
+    padding: var(--space-2) var(--space-3);
+    gap: var(--space-1);
+  }
+  [data-terp="page"][data-composition] > [data-terp="page-summary"] [data-terp="stat-group"][data-layout] [data-terp="stat-value"] {
+    font-size: var(--font-size-lg);
+  }
+  [data-terp="page"][data-composition] > [data-terp="page-summary"] [data-terp="stat-group"][data-layout] [data-terp="stat-label"] {
+    font-size: var(--font-size-caption);
+  }
+  [data-terp="page"][data-composition] > [data-terp="page-summary"] [data-terp="stat-group"][data-layout] [data-terp="stat-icon"] {
+    display: none;
+  }
+  [data-terp="page"][data-composition] > [data-terp="page-summary"] [data-terp="stat-group"][data-layout="columns"] > [data-terp="stat"] {
+    padding-block: var(--space-1);
+  }
+  [data-terp="page"][data-composition] > [data-terp="page-summary"] [data-terp="stat-group"][data-layout="tiles"] > [data-terp="stat"]:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+  [data-composition="monitor"] [data-terp="dataview-card-main"] [data-terp="dataview-card-fields"] > dl,
+  [data-composition="console"] [data-terp="dataview-card-main"] [data-terp="dataview-card-fields"] > dl {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 6.5rem), 1fr));
+    gap: var(--space-2);
+  }
+  :is([data-composition="monitor"], [data-composition="console"]) [data-terp="dataview-card-meta"] {
+    grid-template-columns: minmax(0, 1fr);
+    grid-column: auto;
+  }
+  :is([data-composition="monitor"], [data-composition="console"]) [data-terp="dataview-card-meta"]:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+  [data-composition="gallery"] [data-terp="dataview-card-heading"] {
+    margin-block-end: var(--space-2);
+  }
+  [data-composition="report"] [data-terp="dataview-card-title"] {
+    font-size: var(--font-size-lg);
+  }
+}
+[data-terp="dataview-card-list"] > li > [data-part="inline-preview"] {
+  padding-block: var(--space-2);
+}
+[data-terp="dataview-card-list"] [data-terp="dataview-card"][data-previewed] {
+  border-color: var(--color-fg-accent);
+  box-shadow: inset var(--space-1) 0 var(--color-fg-accent);
+}
+[data-terp="dataview-card-main"] > [data-terp="button"][aria-expanded] {
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+}
+/* Give the search field the remaining space beside the two view controls.
+   Page-size, batch and custom filter controls can continue on a second row. */
+@container (max-width: 30rem) {
+  [data-terp="page"][data-composition] [data-terp="dataview-toolbar-search"] {
+    flex: 1 1 8rem;
+    min-width: 0;
+  }
+  [data-terp="page"][data-composition] [data-terp="dataview-toolbar-search"] > [data-terp="input"] {
+    min-width: 0;
+    width: 100%;
+  }
+  [data-terp="page"][data-composition] [data-terp="dataview-toolbar-spacer"] { display: none; }
+  [data-terp="page"][data-composition] [data-terp="dataview-toolbar"] [data-part="view-options"] {
+    width: 2.75rem;
+    min-height: 2.75rem;
+    padding: var(--space-2);
+  }
+  [data-terp="page"][data-composition] [data-part="view-options"] > span {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    clip-path: inset(50%);
+    overflow: hidden;
+    white-space: nowrap;
+  }
+}
+[data-terp="appshell"][data-variant="mobile"][data-composition] {
+  --page-section-gap: var(--space-3);
+}
+[data-terp="appshell"][data-variant="mobile"][data-composition] [data-terp="appshell-header"] {
+  min-height: clamp(2.75rem, var(--shell-header-height), 3.5rem);
+}
+[data-terp="appshell"][data-variant="mobile"] [data-terp="page"][data-composition]:not([data-measure="narrow"], [data-fill]) > [data-terp="page-header"] {
+  padding-block: var(--space-2);
+}
+
 /* Tooltips ----------------------------------------------------------------- */
 /* No display declaration here on purpose: the panel is hidden with the hidden
    attribute, and any author display would beat the UA's [hidden] rule and
@@ -6102,6 +7608,12 @@ form > [data-terp="page-actions"] {
   [data-terp="button"][data-variant="primary"]:hover:not(:disabled) {
     background: var(--color-brand-primary-hover);
   }
+  [data-terp="button"]:is([data-variant="outline"], [data-variant="raised"], [data-variant="tonal"],
+    [data-button-face="outline"], [data-button-face="tonal"]):hover:not(:disabled) {
+    background: var(--color-brand-primary-hover);
+    color: var(--color-brand-primary-contrast);
+    border-color: var(--color-brand-primary-hover);
+  }
   [data-terp="button"][data-variant="secondary"]:hover:not(:disabled) {
     background: var(--color-neutral-100);
   }
@@ -6112,6 +7624,9 @@ form > [data-terp="page-actions"] {
   [data-terp="button"][data-variant="danger"]:hover:not(:disabled) {
     filter: brightness(0.94);
   }
+}
+[data-terp="button"]:is([data-variant="raised"], [data-button-face="raised"]):active:not(:disabled) {
+  box-shadow: none;
 }
 [data-terp="button"]:active:not(:disabled) {
   transform: translateY(1px);
@@ -6301,8 +7816,8 @@ form > [data-terp="page-actions"] {
    It takes up no space and leaves the focus outline independent. */
 [data-terp="appshell-nav"] a[aria-current="page"] {
   position: relative;
-  background: var(--color-sidebar-accent);
-  color: var(--color-sidebar-fg);
+  background: var(--color-nav-current-bg);
+  color: var(--color-nav-current-fg);
   font-weight: var(--font-weight-semibold);
 }
 [data-terp="appshell-nav"] a[aria-current="page"]::before {
@@ -6313,6 +7828,18 @@ form > [data-terp="page-actions"] {
   inline-size: 3px;
   border-radius: var(--radius-sm);
   background: currentColor;
+}
+[data-terp="appshell"][data-nav-indicator="underline"] [data-terp="appshell-nav"] a[aria-current="page"]::before {
+  inset-inline-start: 25%;
+  inset-block-end: var(--space-1);
+  inline-size: 50%;
+  block-size: var(--border-width-base);
+}
+[data-terp="appshell"][data-nav-indicator="dot"] [data-terp="appshell-nav"] a[aria-current="page"]::before {
+  inset-inline-start: var(--space-1);
+  inline-size: 0.375rem;
+  block-size: 0.375rem;
+  border-radius: var(--radius-full);
 }
 /* The nav scroller can clip an outer outline. The current item leaves room
    for this ring between the edge and its marker. */
@@ -6343,6 +7870,9 @@ form > [data-terp="page-actions"] {
 @media (hover: hover) {
   [data-terp="appshell-brand"]:hover {
     background: var(--color-sidebar-accent);
+  }
+  [data-variant="mobile"] [data-terp="appshell-header"] > [data-terp="appshell-brand"]:hover {
+    background: var(--color-bg-subtle);
   }
   [data-terp="appshell-brand-row"] > [data-terp="iconbutton"]:hover {
     background: var(--color-sidebar-accent);
@@ -6404,8 +7934,8 @@ form > [data-terp="page-actions"] {
 /* Weight and fill distinguish the selected tab from a pointer hover. */
 [data-terp="tab"][aria-selected="true"] {
   font-weight: var(--font-weight-semibold);
-  color: var(--color-fg-default);
-  background: var(--color-interactive-selected);
+  color: var(--color-tab-current-fg);
+  background: var(--color-tab-current-bg);
 }
 @media (hover: hover) {
   [data-terp="tab"]:hover:not(:disabled):not([aria-selected="true"]) {
@@ -6421,8 +7951,8 @@ form > [data-terp="page-actions"] {
 /* Module navigation ------------------------------------------------------- */
 /* ModuleNav selects its link from the current path. */
 [data-terp="module-nav-link"][data-active="true"] {
-  color: var(--color-fg-default);
-  background: var(--color-interactive-selected);
+  color: var(--color-tab-current-fg);
+  background: var(--color-tab-current-bg);
   font-weight: var(--font-weight-semibold);
 }
 /* Keep the indicator visible on pale fills and when two states share a colour. */
@@ -6434,9 +7964,12 @@ form > [data-terp="page-actions"] {
 [data-terp="module-nav-link"][data-active="true"]::after {
   content: "";
   position: absolute;
-  inset-inline: var(--space-3);
-  inset-block-end: var(--space-1);
-  block-size: 2px;
+  inset-inline-start: var(--space-1);
+  inset-block-start: 50%;
+  transform: translateY(-50%);
+  inline-size: 0.3125rem;
+  block-size: 0.3125rem;
+  border-radius: var(--radius-full);
   background: currentColor;
 }
 
@@ -6518,8 +8051,10 @@ form > [data-terp="page-actions"] {
 }
 @media (hover: hover) {
   [data-terp="breadcrumbs"] a:hover {
-    color: var(--color-neutral-900);
-    text-decoration: underline;
+    color: var(--color-fg-default);
+    background-color: var(--color-bg-subtle);
+    border-radius: var(--radius-sm);
+    box-shadow: 0 0 0 var(--space-1) var(--color-bg-subtle);
   }
 }
 
@@ -6664,14 +8199,8 @@ form > [data-terp="page-actions"] {
 }
 
 ${recordAnchor}:focus-visible {
-  text-decoration: underline;
-  text-underline-offset: 0.2em;
-}
-@media (hover: hover) {
-  ${recordAnchor}:hover {
-    text-decoration: underline;
-    text-underline-offset: 0.2em;
-  }
+  outline: var(--border-width-base) solid currentColor;
+  outline-offset: var(--space-1);
 }
 /* Keep row selection and status colours visible. Focus follows the one native record link. */
 [data-terp="dataview-row"]:not([data-tone], [data-selected]):has(${recordAnchor}:focus-visible) > td,

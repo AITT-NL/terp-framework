@@ -83,7 +83,7 @@ export function __PASCAL__List() {
   return (
     <OverviewPage title={moduleTitle}>
       <ResourceList__GATE__
-        resource={resource}
+        resource={resource}__ITEM_LABEL__
         renderItem={(item) => <strong>{item.name}</strong>}
       />
     </OverviewPage>
@@ -222,14 +222,30 @@ def list_gate(name: str, action: str, comments: RuleComments) -> str:
     return f' module="{name}"' + (f' action="{action}"' if action != "write" else "")
 
 
+def list_label(comments: RuleComments, existing: str | None = None) -> str:
+    """Choose the spelling to render. Proposals still match the whole file exactly.
+
+    Releases through 0.57 did not pass a name for initials. A list operation
+    must keep their shape, including on a second invocation after the edit.
+    """
+    prop = " itemLabel={(item) => item.name}"
+    if comments is RuleComments.RELEASE_054 or (existing is not None and prop not in existing):
+        return ""
+    return prop
+
+
 def frontend_files(
     name: str, pascal: str, model: str, action: str = "write",
     comments: RuleComments = RuleComments.TODAY,
+    *, existing_list: str | None = None,
 ) -> dict[str, str]:
     """Render the manifest, title, list view, editable create form and their tests.
 
     *action* is what the module's policy asks for a write.
     """
+    # Field icons and list initials arrived together. When editing an older
+    # scaffold, keep the exact create form its list was generated with.
+    item_label = list_label(comments, existing_list)
     title = " ".join(word for word in name.split("_") if word).capitalize() or name
     return {
         "title.ts": f'export const moduleTitle = {{ id: "{name}.title", message: "{title}" }};\n',
@@ -237,12 +253,14 @@ def frontend_files(
         "module.test.tsx": _MODULE_TEST_TSX.replace("__PASCAL__", pascal).replace(
             "__NAME__", name
         ),
-        f"{pascal}CreateForm.tsx": CREATE_FORM_TSX.replace("__PASCAL__", pascal),
+        f"{pascal}CreateForm.tsx": CREATE_FORM_TSX.replace("__PASCAL__", pascal)
+        .replace("__NAME_ICON__", ' icon="tag"' if item_label else ""),
         f"{pascal}CreateForm.test.tsx": CREATE_FORM_TEST_TSX.replace("__PASCAL__", pascal),
         f"use{pascal}Editor.ts": _EDITOR_TS.replace("__PASCAL__", pascal),
         f"{pascal}List.tsx": _VIEW_TSX.replace("__PASCAL__", pascal)
         .replace("__MODEL__", model)
         .replace("__GATE__", list_gate(name, action, comments))
+        .replace("__ITEM_LABEL__", item_label)
         .replace("__NAME__", name),
         f"{pascal}List.test.tsx": _VIEW_TEST_TSX.replace("__PASCAL__", pascal).replace(
             "__NAME__", name

@@ -32,6 +32,14 @@ ADOPTION = {
     "available_transitions": (
         "apps/example/app/modules/quotes/router.py", "apps/example/tests/test_quotes_rules.py",
     ),
+    'icon="tag"': (
+        "apps/example/frontend/src/modules/tasks/TasksList.tsx",
+        "packages/frontend/react-core/src/Field.test.tsx",
+    ),
+    "itemLabel": (
+        "apps/example/frontend/src/modules/projects/ProjectsList.tsx",
+        "packages/frontend/react-core/src/ResourceList.test.tsx",
+    ),
     "useVersionedEditor": (
         "apps/example/frontend/src/modules/notes/NoteEditor.tsx",
         "packages/frontend/react-core/src/useVersionedEditor.test.tsx",
@@ -86,3 +94,12 @@ def test_projected_mutations_use_the_transaction_in_shipped_and_generated_routes
     assert list(_unprotected(
         "@router.patch('/')\ndef edit():\n    return Read.model_validate(service.update(session))"
     )) == ["edit", "edit"]
+
+
+def test_resource_label_reaches_rendered_module_and_shipped_lists(starter):
+    source = next(path for path in starter if path.name == "TicketsList.tsx").read_text()
+    assert "itemLabel={(item) => item.name}" in source
+    assert "renderItem={(item) => <strong>{item.name}</strong>}" in source
+    for module in ("notes", "projects", "tasks", "journals"):
+        path = ROOT / "apps/example/frontend/src/modules" / module / f"{module.title()}List.tsx"
+        assert "itemLabel=" in path.read_text()

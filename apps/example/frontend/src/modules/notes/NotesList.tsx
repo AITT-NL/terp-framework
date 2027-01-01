@@ -40,6 +40,7 @@ export function NotesList() {
           resource={notes}
           createPlaceholder={{ id: "notes.create", message: "New note title" }}
           renderActions={(note) => <NoteEditor note={note} reload={notes.reload} />}
+          itemLabel={(note) => note.title}
           renderItem={(note) => <strong>{note.title}</strong>}
         />
       </Stack>

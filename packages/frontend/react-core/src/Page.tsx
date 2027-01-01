@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Fragment, useContext, useEffect, useMemo, useRef, useState } from "react";
 
+import { useAppearance } from "./appearance";
 import { usePageArrival } from "./arrival";
 import { Trail } from "./Breadcrumbs";
 import type { BreadcrumbItem, RenderBreadcrumbLink } from "./Breadcrumbs";
@@ -167,6 +168,7 @@ export function Page({
   sequence,
   children,
 }: PageProps) {
+  const { actionAlign, composition, formLayout, detailLayout } = useAppearance();
   const resolve = useUiText();
   // Mark the routed view as archetype-framed (the runtime half of the page-archetype control).
   usePageMarker()?.();
@@ -287,6 +289,9 @@ export function Page({
       <article
         ref={articleRef}
         data-terp="page"
+        data-composition={composition === "standard" ? undefined : composition}
+        data-form-layout={slotOwner === "FormPage" && formLayout !== "standard" ? formLayout : undefined}
+        data-detail-layout={slotOwner === "DetailPage" && detailLayout !== "standard" ? detailLayout : undefined}
         data-measure={measureAttribute}
         data-fill={fillAttribute}
       >
@@ -298,6 +303,7 @@ export function Page({
             DOM traversal and would see it. */}
         <header
           data-terp="page-header"
+          data-action-align={hasActions && actionAlign !== "end" ? actionAlign : undefined}
           data-title-hidden={hideTitle || undefined}
           data-has-meta={metaAttribute}
           data-record-context={(slotOwner === "DetailPage" && hasDescription) || undefined}

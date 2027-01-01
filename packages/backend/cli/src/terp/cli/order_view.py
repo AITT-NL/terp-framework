@@ -77,7 +77,7 @@ export function __VIEW__List() {
             }));
           })}
         />}
-        <ResourceList__GATE__ resource={resource} renderItem={(item) => (
+        <ResourceList__GATE__ resource={resource}__ITEM_LABEL__ renderItem={(item) => (
           <Stack>
             <strong>{item.name}</strong>
             {write ? <Editor key={item.version} row={item} save={(number) =>
@@ -234,7 +234,7 @@ it("shows the number without write controls for a viewer", async () => {
 """
 
 
-def render(name, model, pascal, language, stock, gate):
+def render(name, model, pascal, language, stock, gate, item_label):
     form = (
         stock[pascal + "CreateForm.tsx"]
         .replace("useCreateDraft, useStrings", "useCreateDraft, useStrings, useUiText")
@@ -272,6 +272,7 @@ def render(name, model, pascal, language, stock, gate):
             source.replace("__VIEW__", pascal)
             .replace("__MODEL__", model)
             .replace("__GATE__", gate)
+            .replace("__ITEM_LABEL__", item_label)
             .replace("__MODULE__", name)
         )
         for key, (identifier, text) in zip(

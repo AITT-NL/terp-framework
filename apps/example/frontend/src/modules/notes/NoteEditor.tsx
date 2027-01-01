@@ -21,7 +21,7 @@ export function NoteEditor({ note, reload }: { note: Note; reload: () => Promise
 
   return (
     <Stack>
-      <Field label={{ id: "notes.rename", message: "Edit title" }}>
+      <Field label={{ id: "notes.rename", message: "Edit title" }} icon="tag">
         <Input value={edit.draft} maxLength={200} onChange={(e) => edit.setDraft(e.target.value)} />
       </Field>
       {edit.issue ? (

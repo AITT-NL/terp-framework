@@ -29,10 +29,10 @@ function NewJournalForm({ onAdd }: { onAdd: (title: string, entry: string) => Pr
 
   return (
     <Stack as="form" onSubmit={onSubmit}>
-      <Field label={{ id: "journals.field.title", message: "Title" }}>
+      <Field label={{ id: "journals.field.title", message: "Title" }} icon="tag">
         <Input value={draft.title} onChange={(event) => setDraft({ ...draft, title: event.target.value })} />
       </Field>
-      <Field label={{ id: "journals.field.entry", message: "Entry" }}>
+      <Field label={{ id: "journals.field.entry", message: "Entry" }} icon="document">
         <Textarea value={draft.entry} onChange={(event) => setDraft({ ...draft, entry: event.target.value })} rows={3} />
       </Field>
       <Button type="submit" loading={submitting}>
@@ -51,6 +51,7 @@ export function JournalsList() {
         module="journals"
         resource={journals}
         renderCreate={() => <NewJournalForm onAdd={journals.add} />}
+        itemLabel={(journal) => journal.title}
         renderItem={(journal) => <strong>{journal.title}</strong>}
       />
     </OverviewPage>

@@ -21,6 +21,7 @@ from tests.architecture.module_shape_fixtures import (
     assert_registry_kept,
     control_plane,
     list_as_release_054,
+    list_before_initials,
     other_shape,
     registered_app,
 )
@@ -553,3 +554,20 @@ def test_sort_direction_is_explicit_stable_and_scoped(tmp_path, monkeypatch, cap
     path.write_text(path.read_text() + "# custom\n")
     with pytest.raises(ValueError, match="custom"):
         proposal()
+
+
+@pytest.mark.parametrize("labelled", [False, True])
+def test_list_keeps_its_label_choice_across_edits(tmp_path, monkeypatch, labelled):
+    monkeypatch.chdir(tmp_path)
+    project()
+    if not labelled:
+        list_before_initials()
+    commit()
+    assert proposal(proposal()["revision"])["status"] == "applied"
+    assert ("itemLabel=" in LIST.read_text()) is labelled
+    assert proposal()["status"] == "unchanged"
+    if labelled:
+        LIST.write_text(LIST.read_text().replace("itemLabel={(item) => item.name}", "itemLabel={(item) => item.id}"))
+        commit()
+        with pytest.raises(ValueError, match="custom"):
+            proposal()

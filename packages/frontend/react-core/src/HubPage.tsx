@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 
+import { useAppearance } from "./appearance";
 import { Page } from "./Page";
 import type { PageProps } from "./Page";
 import { useLayoutContract, verifySlotChildren } from "./layoutContract";
@@ -34,6 +35,7 @@ export function HubPage({ children, parents, breadcrumbs, ...page }: HubPageProp
   // grid: with a contract active, every rendered child of the grid must be a HubCard
   // (its data-terp marker) — verified one macrotask after mount, refused fail closed.
   const contract = useLayoutContract();
+  const { hubLayout = "cards" } = useAppearance();
   const gridRef = useRef<HTMLUListElement>(null);
   const [slotViolation, setSlotViolation] = useState<string | null>(null);
   useEffect(() => {
@@ -54,7 +56,7 @@ export function HubPage({ children, parents, breadcrumbs, ...page }: HubPageProp
   }
   return (
     <Page {...page} breadcrumbs={parents ?? breadcrumbs}>
-      <ul ref={gridRef} data-terp="hubpage-grid">
+      <ul ref={gridRef} data-terp="hubpage-grid" data-hub-layout={hubLayout === "cards" ? undefined : hubLayout}>
         {children}
       </ul>
     </Page>

@@ -11,7 +11,7 @@ from terp.cli.filter_view import catalog
 from terp.cli.order_view import messages, render
 from terp.cli.profiles import PROFILES
 from terp.cli.proposal import _need, review, shapes, stock_schemas
-from terp.cli.scaffold_frontend import frontend_files, list_gate
+from terp.cli.scaffold_frontend import frontend_files, list_gate, list_label
 from terp.cli.scaffold_rules import RuleComments
 from terp.core.decisions import DecisionLevel
 
@@ -196,7 +196,9 @@ def propose(args):
         )
         _need(shape is not None, "custom")
         level, registered, comments = shape
-        stock = frontend_files(name, pascal, model, profile.write_action, comments)
+        stock = frontend_files(
+            name, pascal, model, profile.write_action, comments, existing_list=listing,
+        )
         _need(
             routes == stock["module.tsx"] and title == stock["title.ts"],
             "custom",
@@ -224,7 +226,7 @@ def propose(args):
             _schema(schemas),
             *render(
                 name, model, pascal, language, stock,
-                list_gate(name, profile.write_action, comments),
+                list_gate(name, profile.write_action, comments), list_label(comments, listing),
             ),
         ]
         _need(before[6:12] == (result if existing else original), "custom")

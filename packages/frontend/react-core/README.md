@@ -28,15 +28,15 @@ also carries JSDoc, so your editor shows the same guidance inline. **Never deep-
 - **The accent is two tokens, and mixing them up is a contrast bug.**
   `--color-brand-primary` is the accent as a *filled surface*, and the only thing that may sit
   on it is `--color-brand-primary-contrast`. `--color-fg-accent` is the accent as *ink or a
-  boundary* against one of the app's own surfaces — accent text, a selected-tab underline, a
+  boundary* against one of the app's own surfaces — accent text, a selected-tab indicator, a
   focus ring, a checkbox's `accent-color`. One token cannot do both: in a dark theme the
   surface use needs a value dark enough to hold a white label and the ink use needs one light
   enough to read on a dark canvas, and there is no value satisfying both.
 - **Type and shape have roles, as colour does** (ADR 0223). Every title (a page's, a
   section's, a card's, a dialog's, the app's name in the shell) reads `--font-family-heading`,
   and all but two (the sign-in title and an access screen's section titles, which keep their
-  bold) read `--font-weight-heading`. Buttons, fields, the menu trigger, the navigation's
-  items and the toolbar's, pager's and calendar's icon buttons read `--radius-control`, which a
+  bold) read `--font-weight-heading`. Buttons, fields, navigation links, the menu trigger
+  and the toolbar's, pager's and calendar's icon buttons default to `--radius-control`, which a
   multi-line field (a Textarea, a Select with `multiple` or a `size` above one, a multiple
   Combobox) takes up to the container corner, so a pill
   never clips its text (ADR 0226); the
@@ -48,6 +48,112 @@ also carries JSDoc, so your editor shows the same guidance inline. **Never deep-
   `theme.css` sets one, and moving a step in `:root` still moves every role left unset. A
   component of the app's own reads the same roles in its CSS Module, so it follows the house as
   the framework's components do.
+- **Component roles** (ADR 0246) let each app separate the corners of buttons
+  (`--radius-button`), fields (`--radius-field`) and shell links (`--radius-nav`).
+  Use `--button-label-weight` (500–900), `--field-baseline-width` (1–4px),
+  `--card-padding`, `--card-border-width`, `--table-heading-case` and
+  `--table-heading-spacing` for the details. Current navigation gets its own pair
+  `--color-nav-current-bg` and `--color-nav-current-fg`. Tabs and ModuleNav share
+  `--color-tab-current-bg` and `--color-tab-current-fg`. The indicator uses the
+  checked label colour. The collapsed sidebar retains its inverted icon.
+  From the app's frontend, `npx terp-look --help` lists editable starting points.
+  `npx terp-look harbor` prints CSS and `npx terp-look harbor --shell` prints the
+  matching shell settings. Merge only the declarations you want and run `npm run lint`.
+- **App appearance.** Set any of the following options in `renderTerpApp({ ...options,
+  appearance: { icons: "solid", buttonFace: "tonal", mobileMenu: "sheet" } })`.
+  Standalone shells can wrap their tree in `<AppearanceProvider appearance={appearance}>`.
+  Omitting a setting preserves the existing presentation.
+
+  | Option | Choices, default first |
+  |---|---|
+  | `mark` | `fold`, `sails`, `arch`, `pulse`, `bloom`, `compass`, `sprout`, `orbit`, `weave` |
+  | `symbols` | `standard`, `nautical`, `editorial`, `technical`, `rounded`, `geometric`, `botanical`, `orbital`, `modular` |
+  | `composition` | `standard`, `dashboard`, `index`, `console`, `gallery`, `inspector`, `report`, `monitor`, `board` |
+  | `signIn` | `card`, `coast`, `masthead`, `signal`, `petals`, `compass`, `leaves`, `orbit`, `weave` |
+  | `hubLayout` | `cards`, `feature`, `register`, `rows`, `launcher`, `split`, `chapters`, `metrics`, `board` |
+  | `formLayout` | `standard`, `panel`, `numbered`, `aligned`, `focus`, `split`, `letter`, `rail`, `columns` |
+  | `detailLayout` | `standard`, `highlights`, `register`, `ledger`, `tiles`, `sidebar`, `article`, `metrics`, `bands` |
+  | `listMarker` | `auto`, `plain`, `initials`, `number` |
+  | `icons` | `line`, `sharp`, `duotone`, `solid` |
+  | `buttonFace` | `solid`, `outline`, `tonal`, `raised` |
+  | `iconSide` | `start`, `end` |
+  | `navFrame` | `flush`, `floating` |
+  | `navLabels` | `beside`, `below` |
+  | `indicator` | `bar`, `underline`, `dot` |
+  | `mobileNav` | `menu`, `top`, `bottom` |
+  | `mobileMenu` | `drawer`, `sheet`, `panel` |
+  | `actionAlign` | `end`, `near` the title, `below` the title |
+
+  The shell and sign-in use `mark` where no app logo is supplied. The starter
+  template uses `public/favicon.svg` for the browser tab. Replace that file with
+  the output of `npx terp-look harbor --mark`. If an older template still points
+  `shell.brand.logo` at the placeholder `/favicon.svg`, remove that reference
+  to let the in-app mark follow the surface. Keep custom logos in place.
+
+  Choose `signIn` for the default `LoginView`. A custom login can wrap its form
+  in `LoginFrame` with the app title and logo. The frame supplies the same
+  illustration, heading and responsive layout. Its children handle authentication.
+  The artwork uses the palette and disappears in forced colours.
+
+  Choose `hubLayout` independently. `feature` puts the first link beside smaller
+  destinations and `split` places it above them. `register` numbers the links
+  and `rows` keeps them compact. `launcher` emphasises icons, `chapters` gives
+  the page title a column, `metrics` leads with each card's figure and `board`
+  places its heading on a separate band. The links keep their source order.
+
+  **Forms.** `formLayout` applies to a narrow `FormPage`. Use a direct vertical
+  `Stack as="form"` with `Field` children and a final `PageActions`. The icon
+  in `<Field icon="tag" label={nameLabel}>` is decorative. The visible label
+  names the control. `numbered` displays field numbers, `rail` connects the
+  labels, `aligned` puts labels beside inputs when space permits and `columns`
+  keeps the first field full width before pairing subsequent fields.
+  A stack with its own padding or cards keeps its own internal spacing.
+
+  **Records.** Use `detailLayout` for the way a `DetailPage` displays the cards,
+  activity and actions. Supply optional decorative icons with `Card.titleIcon`.
+  Give the page `columns={overview.detail}` for two or three direct Cards.
+  The first two share a row in the chosen ratio, or stack for `"stack"`.
+  For a ratio with `sidebar` or `article`, the third panel sits beside the
+  first two. A missing panel takes no space. Omit `columns` to keep your own
+  arrangement. The screen still supplies the data, actions and summary.
+  A `sequence` bar scrolls with the content when bottom phone links are pinned.
+
+  `symbols` changes the drawings for common icons. Unspecified names use the
+  base set. Use `iconDrawings` to replace individual names in both `NavIcon` and
+  `Icon`. Each drawing is SVG path data in a 24 by 24 view box. For example,
+  `iconDrawings: { plus: { path: "M10 3h4v7h7v4h-7v7h-4v-7H3v-4h7z", filled: true } }`
+  supplies a filled plus with even-odd cutouts supported. Names and accessible
+  labels stay with the control.
+
+  `buttonFace` affects primary actions. Use `Button` variants `outline`, `tonal`
+  or `raised` for individual actions alongside `secondary`, `ghost` and `danger`.
+  Set `iconSide` on a specific button to override the app's preference. Loading
+  replaces its icon on that side. The three mobile menus share keyboard handling
+  and focus restoration. With two to four visible ungrouped destinations,
+  `mobileNav` can also put links at the top or bottom of the screen. Larger
+  and grouped sets stay in the menu. The menu remains available for account
+  actions. Wide page headers respect `actionAlign`, narrow ones wrap.
+- **Overview composition.** A `StatGroup` can lay figures out `inline`, in aligned
+  `columns` or in individual `tiles`. Without a `layout` prop, `dashboard` and
+  `monitor` use tiles, `index` and `inspector` use columns and the rest use
+  inline figures. A `ResourceList` follows the composition too, from numbered
+  rows in `index` to a responsive card grid in `gallery`. When each item begins
+  with an internal `Link` to its record, set `recordLinks` to make the row's
+  blank space open that link. Other links and actions remain independent.
+  Give `ResourceList` the same display name as its content with
+  `itemLabel={item => item.name}`. With `listMarker: "auto"`, the dashboard,
+  gallery and monitor compositions use those initials, the index numbers its
+  rows and the others leave them plain. Numbers indicate the position in the
+  displayed list. Decorative initials and numbers are hidden from screen readers.
+
+  A `DataView` with `desktopLayout="grid"` opens
+  on a responsive grid of record cards. Choose `desktopLayout="list"` for horizontal
+  records. The table remains available. Use `npx terp-look livery --overview` to
+  print both the app appearance and screen settings. The `composition` option
+  coordinates the shell, headers and collections. For previews and
+  grouping, supply the screen's own `cardPreview` or `groupCardsBy` to DataView.
+  On measured pages, `--page-band-max-width` can align the page action and summary
+  with the body by taking the same length as `--shell-content-max-width`.
 - **Full-width workspaces** can use `<CanvasHost edgeToEdge>` to remove the
   frame and span the shell's content column. With a visually hidden heading
   and no sequence bar, the host also reaches the shell header and bottom edge.
@@ -64,7 +170,9 @@ also carries JSDoc, so your editor shows the same guidance inline. **Never deep-
   to space the direct sections of a page. The defaults are `var(--font-size-xl)` and
   `var(--space-6)`. Both the page heading and a standalone current crumb use the palette's
   `--color-fg-default`. Inline ancestors use `--color-fg-muted`. In narrow headers the
-  nearest parent is underlined in `--color-fg-accent` above the title.
+  nearest parent keeps its muted ink and gains a back chevron above the title.
+  Breadcrumbs and record titles have a visible keyboard focus ring. Ordinary links
+  in body copy retain their underline.
 - **Static user-facing text is cataloged** — use an `{id, message}` `UiText`
   descriptor for text props and `<Trans id message />` for JSX bodies. Plain strings are
   reserved for dynamic business data, identifiers and product names. The boundary lint

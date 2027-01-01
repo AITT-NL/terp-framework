@@ -49,10 +49,10 @@ function NewTaskForm({ onAdd }: { onAdd: (title: string, status: string) => Prom
 
   return (
     <Stack as="form" onSubmit={onSubmit}>
-      <Field label={{ id: "tasks.field.title", message: "Title" }}>
+      <Field label={{ id: "tasks.field.title", message: "Title" }} icon="tag">
         <Input value={draft.title} onChange={(event) => setDraft({ ...draft, title: event.target.value })} />
       </Field>
-      <Field label={{ id: "tasks.field.status", message: "Status" }}>
+      <Field label={{ id: "tasks.field.status", message: "Status" }} icon="check">
         <Select options={TASK_STATUSES} value={draft.status} onValueChange={(status) => setDraft({ ...draft, status })} />
       </Field>
       <Button type="submit" loading={submitting}>
@@ -71,6 +71,7 @@ export function TasksList() {
         module="tasks"
         resource={tasks}
         renderCreate={() => <NewTaskForm onAdd={tasks.add} />}
+        itemLabel={(task) => task.title}
         renderItem={(task) => (
           <>
             <strong>{task.title}</strong> — {task.status}

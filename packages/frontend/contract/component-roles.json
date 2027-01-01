@@ -1,0 +1,15 @@
+{
+  "--color-nav-current-bg": { "part": "navigation", "type": "opaque-color", "readers": ["AppShell current link"] },
+  "--color-nav-current-fg": { "part": "navigation", "type": "opaque-color", "readers": ["AppShell current link"] },
+  "--color-tab-current-bg": { "part": "tabs", "type": "opaque-color", "readers": ["Tabs selected tab", "ModuleNav active link"] },
+  "--color-tab-current-fg": { "part": "tabs", "type": "opaque-color", "readers": ["Tabs selected tab", "ModuleNav active link"] },
+  "--radius-nav": { "part": "navigation", "type": "nonnegative-length", "readers": ["AppShell link"] },
+  "--radius-button": { "part": "button", "type": "nonnegative-length", "readers": ["Button"] },
+  "--button-label-weight": { "part": "button", "type": "number", "min": 500, "max": 900, "readers": ["Button"] },
+  "--radius-field": { "part": "field", "type": "nonnegative-length", "readers": ["Input", "Select", "Textarea", "Combobox", "DatePicker", "DateTimeInput"] },
+  "--field-baseline-width": { "part": "field", "type": "nonnegative-length", "min": "1px", "max": "4px", "readers": ["Input", "Select", "Textarea", "Combobox", "DatePicker", "DateTimeInput"] },
+  "--card-border-width": { "part": "card", "type": "nonnegative-length", "readers": ["Card boxed", "DataView grid card", "DataView board card", "StatGroup tile"] },
+  "--card-padding": { "part": "card", "type": "nonnegative-length", "readers": ["Card boxed", "DataView grid card", "DataView board card"] },
+  "--table-heading-case": { "part": "table", "type": "text-transform", "readers": ["DataView column heading"] },
+  "--table-heading-spacing": { "part": "table", "type": "length", "readers": ["DataView column heading"] }
+}

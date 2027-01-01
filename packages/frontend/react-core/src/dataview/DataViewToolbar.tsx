@@ -24,6 +24,7 @@ export interface DataViewToolbarProps<T> {
   // View controls
   columnSettings?: DataViewColumnSettingsProps<T>;
   layout: "table" | "cards";
+  cardLayout?: "list" | "grid" | "board" | "inspector";
   onLayoutChange?: (layout: "table" | "cards") => void;
   pageSize?: number;
   pageSizeOptions?: number[];
@@ -244,7 +245,7 @@ export function DataViewToolbar<T>(props: DataViewToolbarProps<T>) {
             aria-pressed={props.layout === "cards"}
             onClick={() => props.onLayoutChange?.("cards")}
           >
-            <CardsGlyph />
+            <CardsGlyph layout={props.cardLayout} />
           </button>
         </span>
       )}

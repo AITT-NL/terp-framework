@@ -2450,7 +2450,8 @@ describe("what a review of the screens in use changed", () => {
       const blocks = rules.filter((rule) => rule[1]!.split(",").some((part) => part.trim() === selector));
       const declarations = blocks.map((rule) => rule[2]).join("\n");
       expect(declarations, selector).toContain("background: var(--color-bg-surface)");
-      expect(declarations, selector).toContain("border: var(--border-width-thin) solid var(--color-border-subtle)");
+      const width = selector === '[data-terp="card"]' ? "--card-border-width" : "--border-width-thin";
+      expect(declarations, selector).toContain(`border: var(${width}) solid var(--color-border-subtle)`);
       expect(declarations, selector).toContain("border-radius: var(--radius-container)");
       expect(declarations, selector).toContain("box-shadow: var(--shadow-surface)");
     }

@@ -63,6 +63,14 @@
       "accent": { "value": "#534b68" },
       "border": { "value": "{color.border.subtle}" }
     },
+    "navCurrent": {
+      "bg": { "value": "{color.sidebar.accent}" },
+      "fg": { "value": "{color.sidebar.fg}" }
+    },
+    "tabCurrent": {
+      "bg": { "value": "{color.interactive.selected}" },
+      "fg": { "value": "{color.fg.default}" }
+    },
     "chart": {
       "1": { "value": "#c4b0ff" },
       "2": { "value": "#74e3ad" },

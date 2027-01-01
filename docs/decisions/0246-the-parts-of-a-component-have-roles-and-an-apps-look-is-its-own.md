@@ -1,9 +1,9 @@
 # 0246 — The parts of a component have roles, and an app's look is its own
 
-- **Status:** Proposed on 2026-12-19; the owner accepted it the same day, and decided that a
-  value of the wrong type is reported for a release before it is refused (§4). The workbench
-  now has the first three experiments and checks. The role table below is a proposal for
-  review. The public roles, app lint reporting period and look versions are still pending.
+- **Status:** Accepted on 2026-12-19. The owner decided that a value of the wrong type
+  is reported for a release before it is refused (§4). The first component roles and
+  reusable starting looks are implemented. The app lint reporting period and look
+  versions remain pending.
 - **Date:** 2026-12-19.
 - **Amends:** [ADR 0059](0059-strict-frontend-boundary-and-escape-hatch-budget.md) ("every
   violation an error, always": this record's checks report first),
@@ -255,10 +255,9 @@ on `:root` overrides a palette added later, because both have the same specifici
 
 ## Reference look findings
 
-The [workbench](../../apps/workbench/README.md#compare-reference-looks) renders the same
-collection, record, form and hub under the three briefs. These experiments use published
-tokens and a shell density choice. Their names are private to the workbench. The palette
-switch also shows what the same geometry does with Twilight, Evening and Contrast unchanged.
+The first [workbench](../../apps/workbench/README.md#compare-reference-looks) experiment
+rendered the same collection, record, form and hub under three briefs. The following
+measurements and gaps describe that experiment before the first component roles landed.
 
 The table gives CSS pixels measured at a desktop width of 1280 in Chromium. A row is a
 body row on Overview. A card and field are the review card and its input on Record.
@@ -299,10 +298,88 @@ Civic's proposed white on `#74389c` measures 7.53:1 and absolute Lc 90.5. Livery
 `#8f0f4b` on `#fbe3ee` measures 7.41:1 and Lc 76.0. The proposed dark Livery selection
 against its sidebar measures only 1.02:1. The default now draws a mark in the label
 colour over the selected fill and reverses the sidebar colours for the collapsed icon.
-Selected tabs and module links use an underline in their label colour. Any new pair
+Selected tabs and module links use a dot in their label colour. Any new pair
 must preserve those contrasts. Field baselines and card edges deserve separate trials. The
 existing density controls own row height. Chamfers, motion sequences and merged headers
 do not justify individual style controls on this evidence.
+
+### First implementation (2026-12-30)
+
+The [role list](../../packages/frontend/contract/component-roles.json) records thirteen
+roles with their readers and value types. Four colours cover the current navigation
+item and selected tabs or module links. Each pair is part of the contrast checks in
+every palette. The other roles cover navigation and control corners, button label
+weight, field baselines, card edges and padding, and table heading case and spacing.
+Their defaults preserve the original measurements.
+
+Harbor joins the original three looks as a spacious example with header navigation.
+The workbench and `terp-look` use the same generator. An app takes editable declarations
+and shell settings. It can change one group at a time and keep those choices in source
+control. Selecting a brand computes fills and ink separately against the published
+contrast pairs. The Contrast palette keeps its own colours.
+
+The first comparison still put the same line of figures above the same table in
+all four looks. A screen now chooses how to group figures with `StatGroup.layout`
+and how to open a collection with `DataView.desktopLayout`. The latter can start
+with a grid of the existing record cards. The user can still select a table.
+The exported `overview.ts` carries these two choices separately from the shell
+contract. The card padding and border roles also reach the grid, and the border
+role reaches figure tiles. On measured pages the `--page-band-max-width` geometry
+token lets a house style align actions and figures with the end of the body.
+Its default leaves the full width available.
+
+Atlas and Grove exercise two more layouts, a list of horizontal records and
+a two-column grid. Wider cards can lay out their fields in a row. A column
+limit applies only where those cards fit. The same collection and toolbar
+stay mounted when a user changes presentation.
+
+The editor also exports `appearance` for the React bootstrap. An icon drawing,
+the order of a button's contents, and where a mobile menu opens are component
+choices. Keeping those choices with the components preserves their accessible
+names, focus behaviour and role checks. A screen decides which action belongs
+to the collection and whether the detail panels need a grid. The existing
+layout contract continues to own navigation placement and density.
+
+### Recognising an app without colour
+
+Comparing the same task in greyscale exposed repeated brand artwork, navigation
+symbols and page structures. The shell and sign-in now use a transparent mark
+unless the app supplies artwork. The tab asset and the in-app path come from
+one set of drawings. A family can replace common symbols, and the app can supply
+individual paths by icon name. Named icons outside that selection keep their
+base drawing. A user can still recognise the same action throughout an app.
+
+The page composition changes the relationship between heading, figures,
+records and actions where space permits. Orbit emphasises progress. Weave
+groups a grid by a localised label, while Atlas can show a preview beside a
+list. Grouping and preview work on the loaded page and require the screen
+to provide the labels or content. A narrow list expands the preview in place.
+A narrow board stacks groups with their counts. A short set of ungrouped
+destinations can sit above or below the work. The shell uses the same filtered
+links and active destination as the menu.
+
+A template using its tab artwork as a fixed navigation logo lost contrast
+on five dark navigation surfaces in the midday palette. The starter now
+leaves the shell mark free to inherit the local foreground. Explicit brand
+artwork still wins. The starter lists and figures also inherit their
+composition, so a module can pick it up without a screen rewrite.
+
+The narrow breadcrumb uses a chevron and the same ink as its wide counterpart.
+It keeps keyboard focus visible. Record titles, tabs and module navigation
+have their own context and state cues. Links in running text keep their underline.
+
+### Recognising the first screen
+
+The sign-in card and the same few grids still resembled each other across
+looks. The gallery compares the same fixture, screen and viewport with all
+colour removed. Sign-in, hub layout and list markers are now independent
+choices. The sign-in artwork reads the local palette and carries no
+information. The real form and the workbench share the frame. Only the
+application mounts the authentication flow.
+
+The hub keeps the same ordered list of links as its layout changes. A
+module supplies the visible label for decorative initials instead of the
+component trying to extract text from an arbitrary record renderer.
 
 ### Upgrade decision
 

@@ -1,6 +1,8 @@
-import { useMemo } from "react";
+import { useId, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 
+import { Icon } from "../icons";
+import { Button } from "../ui/Button";
 import type { BadgeTone } from "../ui/Badge";
 import type { UiText } from "../uiText";
 
@@ -10,7 +12,17 @@ import { openRecordLink } from "./recordLink";
 import { barMaxima, useCellRenderer, useDataViewText } from "./internal";
 import type { DataViewColumn, DataViewRowAction } from "./types";
 
-export interface DataViewCardListProps<T> {
+export interface CardArrangement<T> {
+  /** Group the records on the current grid page by a localised category. */
+  groupCardsBy?: (row: T) => UiText;
+  /** Non-modal side preview, disclosed below the chosen card in a narrow list. Labels name each preview action. */
+  cardPreview?: { label: (row: T) => UiText; render: (row: T) => ReactNode };
+}
+
+export interface DataViewCardListProps<T> extends CardArrangement<T> {
+  presentation?: "grid" | "list";
+  inlinePreview?: boolean;
+  gridColumns?: "auto" | "two" | "three" | "four";
   rows: T[];
   columns: DataViewColumn<T>[];
   getRowId: (row: T) => string;
@@ -47,9 +59,20 @@ export function DataViewCardList<T>(props: DataViewCardListProps<T>) {
   const metadata = [...statusFields, ...fields.filter((column) => column.meta?.mobileSlot !== "status")];
   const maxima = useMemo(() => barMaxima(props.columns, props.rows), [props.columns, props.rows]);
 
-  return (
-    <ul data-terp="dataview-card-list">
-      {props.rows.map((row) => {
+  const [previewId, setPreviewId] = useState<string>();
+  const preview = props.presentation === "list" ? props.cardPreview : undefined;
+  const panelId = useId();
+  const inline = !!preview && props.inlinePreview;
+  const current = preview && (props.rows.find(row => props.getRowId(row) === previewId) ??
+    (inline ? undefined : props.rows[0]));
+  const grouped = props.presentation === "grid" ? props.groupCardsBy : undefined;
+  const list = (items: T[]) => (
+    <ul
+      data-terp="dataview-card-list"
+      data-layout={grouped || inline ? undefined : props.presentation}
+      data-columns={!grouped && props.presentation === "grid" && props.gridColumns !== "auto" ? props.gridColumns : undefined}
+    >
+      {items.map((row) => {
         const rowId = props.getRowId(row);
         const expandable = props.isRowExpandable?.(row) ?? true;
         const expanded = expandable && props.isExpanded(rowId);
@@ -61,6 +84,7 @@ export function DataViewCardList<T>(props: DataViewCardListProps<T>) {
               onClick={clickable ? () => props.onRowClick?.(row) : openRecordLink}
               data-terp="dataview-card"
               data-clickable={clickable || undefined}
+              data-previewed={preview && row === current ? "true" : undefined}
               data-tone={tone ?? undefined}
             >
               {clickable && (
@@ -106,6 +130,18 @@ export function DataViewCardList<T>(props: DataViewCardListProps<T>) {
                     />
                   )}
                 </div>
+                {preview && (
+                  <Button size="sm" variant="ghost" aria-label={resolve(preview.label(row))}
+                    aria-pressed={inline ? undefined : row === current}
+                    aria-expanded={inline ? row === current : undefined}
+                    aria-controls={row === current ? panelId : undefined}
+                    onClick={event => {
+                      event.stopPropagation();
+                      setPreviewId(inline && row === current ? undefined : rowId);
+                    }}>
+                    <Icon name={inline && row === current ? "eye-off" : "eye"} />
+                  </Button>
+                )}
                 {props.rowActions !== undefined && (
                   <DataViewRowActions
                     row={row}
@@ -121,11 +157,43 @@ export function DataViewCardList<T>(props: DataViewCardListProps<T>) {
                 </div>
               )}
             </div>
+            {inline && preview && row === current && (
+              <div id={panelId} data-part="inline-preview">{preview.render(row)}</div>
+            )}
           </li>
         );
       })}
     </ul>
   );
+  if (grouped) {
+    // Preserve query order within groups and the order in which groups first occur.
+    const groups = new Map<string, T[]>();
+    for (const row of props.rows) {
+      const label = resolve(grouped(row));
+      const items = groups.get(label);
+      if (items) items.push(row);
+      else groups.set(label, [row]);
+    }
+    return (
+      <div data-terp="dataview-board">
+        {Array.from(groups, ([name, items]) => (
+          <section key={name}>
+            <h2>{name} <span>{items.length}</span></h2>
+            {list(items)}
+          </section>
+        ))}
+      </div>
+    );
+  }
+  if (preview && !inline && current !== undefined) {
+    return (
+      <div data-terp="dataview-inspector">
+        {list(props.rows)}
+        <div id={panelId} aria-live="polite" aria-atomic="true">{preview.render(current)}</div>
+      </div>
+    );
+  }
+  return list(props.rows);
 }
 
 function DefaultCardBody<T>({

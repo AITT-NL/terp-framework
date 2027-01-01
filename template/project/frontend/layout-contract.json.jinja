@@ -1,7 +1,6 @@
 {
   "contract": "standard",
   "shell": {
-    {% if layout in ['blank', 'list'] %}"navPlacement": "header",
-    {% endif %}"brand": { "logo": "/favicon.svg" }
+    "navPlacement": "{{ 'header' if layout in ['blank', 'list'] else 'sidebar' }}"
   }
 }

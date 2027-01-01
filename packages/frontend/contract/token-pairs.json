@@ -294,9 +294,8 @@
     },
     {
       "reading": "secondary",
-      "$comment": "The nav link's two raised states, which are one pairing: hover has painted sidebar-fg on sidebar-accent since the sidebar family was wired, and the active route joined it when its brand fill moved to neutral. It went undeclared through both, and the gap had teeth — the version of the active rule that kept accent ink on the same wash measured 4.07:1 in dark and 4.36 in twilight, and only the axe lane caught it, per specimen, at the end of a 26-minute run. Declared here it is arithmetic over five themes instead.",
       "id": "sidebar-text-on-accent",
-      "label": "sidebar text on the hovered or active nav item",
+      "label": "sidebar text on the accent surface",
       "fg": "--color-sidebar-fg",
       "bg": "--color-sidebar-accent",
       "layer": "semantic"
@@ -354,6 +353,22 @@
       "label": "muted text on a selected row",
       "fg": "--color-fg-muted",
       "bg": "--color-interactive-selected",
+      "layer": "semantic",
+      "reading": "secondary"
+    },
+    {
+      "id": "current-nav-link",
+      "label": "current navigation label, icon, inset mark and focus outline",
+      "fg": "--color-nav-current-fg",
+      "bg": "--color-nav-current-bg",
+      "layer": "semantic",
+      "reading": "secondary"
+    },
+    {
+      "id": "current-tab-and-module-link",
+      "label": "selected tab or module link and its underline",
+      "fg": "--color-tab-current-fg",
+      "bg": "--color-tab-current-bg",
       "layer": "semantic",
       "reading": "secondary"
     },

@@ -208,6 +208,26 @@ versioned envelope; corrupt data falls back to defaults) and
 - **Select-all-across-pages**: after selecting the whole page the toolbar offers
   "Select all N results"; batch actions then invoke their `onSelectAll` variant. The
   mode resets whenever the page selection is broken.
+- **Desktop layout**. Set `desktopLayout="grid"` to open a list as a grid of cards.
+  Each card uses the same labelled fields, selection, links and actions as the phone
+  layout. Set `gridColumns` to `"two"`, `"three"` or `"four"` to limit the number
+  across. The default `"auto"` and every limited grid fit the available space.
+  Use `desktopLayout="list"` for one record per row with labelled fields beside
+  the title on wide cards. Custom `renderCard` content owns its internal layout.
+  The default is `"table"`. Use `toolbarTrailing` for a create action beside the view controls.
+  Changing this prop starts the new layout and retains search, sorting and selection.
+- **Status board**. Combine `desktopLayout="grid"` with
+  `groupCardsBy={row => row.statusLabel}`. Return a localised `UiText` for each
+  group. Cards keep their query order within groups. Columns follow the first
+  occurrence of each displayed label. Counts describe only the current result page.
+- **Side preview**. Combine `desktopLayout="list"` with
+  `cardPreview={{ label: row => row.previewLabel, render: row => <RecordPreview row={row} /> }}`.
+  Give each button a localised name that identifies the record. The preview
+  follows the chosen row ID and falls back to the first visible result. The
+  title still opens the record. In a narrow list, use the same preview button
+  to expand or collapse details below a record. On phones, a board stacks the
+  groups vertically and retains their counts. Both layouts keep the table
+  switch available.
 - **Responsive**: auto-switches to the stacked card layout at the mobile breakpoint
   until the user chooses a layout explicitly (manual choice wins). Cards are composed
   from the visible columns. The `title` slot names the record, with the first column as

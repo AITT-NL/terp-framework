@@ -3,6 +3,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { HubCard, HubPage } from "./HubPage";
+import { AppearanceProvider } from "./appearance";
 
 afterEach(cleanup);
 
@@ -125,4 +126,22 @@ describe("HubCard", () => {
       expect(fullBody.querySelector(`[data-terp="${part}"]`)).not.toHaveAttribute("data-empty");
     }
   });
+});
+
+it("keeps the hub destinations, source order and names in a different layout", () => {
+  const view = (hubLayout: "cards" | "feature") => (
+    <AppearanceProvider appearance={{ hubLayout }}>
+      <HubPage title="Account">
+        <HubCard to="/details" title="Details" />
+        <HubCard to="/roles" title="Roles" />
+      </HubPage>
+    </AppearanceProvider>
+  );
+  const { rerender } = render(view("cards"));
+  const first = screen.getByRole("link", { name: "Details" });
+  first.focus();
+  rerender(view("feature"));
+  expect(first).toHaveFocus();
+  expect(first.closest("ul")).toHaveAttribute("data-hub-layout", "feature");
+  expect(screen.getAllByRole("link").map(link => link.getAttribute("href"))).toEqual(["/details", "/roles"]);
 });

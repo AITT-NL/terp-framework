@@ -406,8 +406,15 @@ def test_frontend_ships_a_favicon_that_index_html_actually_links() -> None:
     assert favicon.exists(), "the template ships no default tab mark"
     index = (frontend / "index.html.jinja").read_text(encoding="utf-8")
     assert 'href="/favicon.svg"' in index
-    declaration = (frontend / "layout-contract.json.jinja").read_text(encoding="utf-8")
-    assert '"brand": { "logo": "/favicon.svg" }' in declaration
+    # A browser tab follows the OS. An in-app mark must follow the actual
+    # navigation surface, including a dark rail in a light application.
+    from jinja2 import Template
+
+    declaration = Template((frontend / "layout-contract.json.jinja").read_text(encoding="utf-8"))
+    for layout in ("blank", "list", "process", "portal", "hub"):
+        rendered = json.loads(declaration.render(layout=layout))
+        placement = "header" if layout in ("blank", "list") else "sidebar"
+        assert rendered == {"contract": "standard", "shell": {"navPlacement": placement}}
     assert 'rel="icon"' in index
     # And it carries both appearances itself. A favicon is a separate document that never sees
     # the page's tokens, so this is the only place its dark variant can live.

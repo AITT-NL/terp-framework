@@ -28,6 +28,11 @@
  *     :root:not([data-theme]) { --color-brand-primary: #cedafe; }
  *   }
  *
+ * From frontend/, `npx terp-look --help` lists starting points. Copy only
+ * the declarations you need. For example, --radius-button and --radius-field
+ * can differ while other controls keep --radius-control. The current link
+ * uses --color-nav-current-bg and --color-nav-current-fg together.
+ *
  * `uv run terp guide theming` has the whole recipe, including which token names
  * exist and how to ship on a palette other than midday.
  *

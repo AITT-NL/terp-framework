@@ -20,6 +20,7 @@ import { installPreviewBridge } from "./previewBridge";
 import type { LocaleCatalog } from "./locale";
 import { buildAppRouter, routerPath } from "./router";
 import type { SsoProvider } from "./sso";
+import { AppearanceProvider, type AppAppearance } from "./appearance";
 import { ThemeProvider } from "./theme";
 import type { LegacyTheme, Theme } from "./theme";
 import { THEME_ALIASES, THEMES, resolveTheme } from "./themes";
@@ -129,6 +130,8 @@ export function collectModules(modules: Record<string, unknown>): {
 }
 
 export interface RenderTerpAppOptions {
+  /** Visual choices for the shell, pages, icons and buttons across all mounted modules. */
+  appearance?: AppAppearance;
   /** App title shown in the shell's sidebar brand (and the default footer). */
   title: UiText;
   /** Discovered modules from an import.meta.glob over "./modules/<name>/module.tsx" (eager). */
@@ -441,38 +444,40 @@ export function renderTerpApp(options: RenderTerpAppOptions): void {
   }
   createRoot(root).render(
     <StrictMode>
-      <ThemeProvider defaultTheme={layout.defaultTheme}>
-        <LocaleProvider
-          locales={options.locales ?? { en: {} }}
-          defaultLocale={options.defaultLocale}
-          sourceLocale={options.sourceLocale}
-        >
-          <TerpProvider baseUrl={options.baseUrl ?? ""} ssoCallbackPath={options.ssoCallbackPath}>
-            {/* Inside the locale provider, because the copy it carries is app copy and an
-                app that localises its own messages resolves them from the active locale.
-                Outside the router, because a route component is exactly what reads it. */}
-            <ErrorMessagesProvider messages={options.errorMessages ?? {}}>
-            <ToastProvider>
-              <RequireAuth
-                fallback={
-                  options.login ?? (
-                    <LoginView
-                      title={options.title}
-                      logo={signInMark(layout.brand?.logo, root.ownerDocument)}
-                      logoDark={signInMark(layout.brand?.logoDark, root.ownerDocument)}
-                      ssoProviders={options.ssoProviders}
-                      devCredentials={options.devCredentials}
-                    />
-                  )
-                }
-              >
-                <RouterProvider router={router} />
-              </RequireAuth>
-            </ToastProvider>
-            </ErrorMessagesProvider>
-          </TerpProvider>
-        </LocaleProvider>
-      </ThemeProvider>
+      <AppearanceProvider appearance={options.appearance}>
+        <ThemeProvider defaultTheme={layout.defaultTheme}>
+          <LocaleProvider
+            locales={options.locales ?? { en: {} }}
+            defaultLocale={options.defaultLocale}
+            sourceLocale={options.sourceLocale}
+          >
+            <TerpProvider baseUrl={options.baseUrl ?? ""} ssoCallbackPath={options.ssoCallbackPath}>
+              {/* Inside the locale provider, because the copy it carries is app copy and an
+                  app that localises its own messages resolves them from the active locale.
+                  Outside the router, because a route component is exactly what reads it. */}
+              <ErrorMessagesProvider messages={options.errorMessages ?? {}}>
+              <ToastProvider>
+                <RequireAuth
+                  fallback={
+                    options.login ?? (
+                      <LoginView
+                        title={options.title}
+                        logo={signInMark(layout.brand?.logo, root.ownerDocument)}
+                        logoDark={signInMark(layout.brand?.logoDark, root.ownerDocument)}
+                        ssoProviders={options.ssoProviders}
+                        devCredentials={options.devCredentials}
+                      />
+                    )
+                  }
+                >
+                  <RouterProvider router={router} />
+                </RequireAuth>
+              </ToastProvider>
+              </ErrorMessagesProvider>
+            </TerpProvider>
+          </LocaleProvider>
+        </ThemeProvider>
+      </AppearanceProvider>
     </StrictMode>,
   );
 }

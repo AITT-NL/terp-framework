@@ -3,6 +3,8 @@ import { cleanup, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defineModuleManifest } from "@terpjs/contract";
 
+import { looks } from "@terpjs/contract/looks";
+import { marks } from "@terpjs/contract/marks";
 import { collectModules, renderTerpApp } from "./bootstrap";
 import { useErrorMessage } from "./errorMessages";
 
@@ -94,11 +96,32 @@ describe("renderTerpApp", () => {
     root.remove();
   });
 
+  it.each(Object.keys(looks))("uses the %s export for the sign-in mark without a logo override", async name => {
+    const root = document.body.appendChild(document.createElement("div"));
+    const { shell, appearance } = looks[name];
+    renderTerpApp({
+      title: "Record desk",
+      baseUrl: "https://api.test",
+      layout: { contract: "standard", shell },
+      appearance,
+      modules: { "./modules/notes/module.tsx": notesModule },
+      rootElement: root,
+    });
+    try {
+      await screen.findByRole("heading", { name: "Sign in" });
+      expect(root.querySelector('[data-terp="appshell-mark"] path')).toHaveAttribute("d", marks[appearance.mark]);
+      expect(root.querySelector('[data-terp="appshell-mark"] img')).toBeNull();
+    } finally {
+      root.remove();
+    }
+  });
+
   it("shows the product name and local artwork before sign-in", async () => {
     const root = document.body.appendChild(document.createElement("div"));
     renderTerpApp({
       title: "Record desk",
       baseUrl: "https://api.test",
+      appearance: looks.atlas.appearance,
       layout: { shell: { brand: { logo: "/mark.svg", logoDark: "https://images.example.test/dark.svg" } } },
       modules: { "./modules/notes/module.tsx": notesModule },
       rootElement: root,

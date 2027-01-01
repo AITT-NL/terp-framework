@@ -54,6 +54,9 @@ export type {
   AppShellLinkContext,
   RenderBrandLink,
 } from "./AppShell";
+export { AppearanceProvider } from "./appearance";
+export type { IconDrawing, IconDrawings } from "./symbols";
+export type { AppAppearance } from "./appearance";
 export { Icon, NavIcon, TerpMark, ICON_GLYPHS } from "./icons";
 export type { IconProps, NavIconProps } from "./icons";
 export { ProfileView } from "./ProfileView";
@@ -253,8 +256,8 @@ export type {
   TerpRouteSearchTable,
   TerpRouteTable,
 } from "./routeTypes";
-export { LoginView } from "./LoginView";
-export type { DevCredentials, LoginViewProps } from "./LoginView";
+export { LoginFrame, LoginView } from "./LoginView";
+export type { DevCredentials, LoginFrameProps, LoginViewProps } from "./LoginView";
 export {
   DEFAULT_SSO_CALLBACK_PATH,
   fetchSsoAuthorizationUrl,

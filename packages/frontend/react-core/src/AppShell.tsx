@@ -2,10 +2,11 @@ import type { NavGroup, NavItem } from "@terpjs/contract";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
+import { useAppearance } from "./appearance";
 import { useIsMobile } from "./useIsMobile";
 import { groupNav } from "./nav";
 import { activeNavPath } from "./navActive";
-import { Icon, NavIcon } from "./icons";
+import { glyphTreatment, Icon, NavIcon } from "./icons";
 import { BrandMark } from "./BrandMark";
 import { injectTerpStyles } from "./styles";
 import { useStrings, useUiText } from "./uiText";
@@ -45,7 +46,12 @@ export interface AppShellLinkContext extends AppShellSlotContext {
   active: boolean;
 }
 
-export type RenderBrandLink = (props: { to: string; children: ReactNode }) => ReactNode;
+export type RenderBrandLink = (props: {
+  to: string;
+  children: ReactNode;
+  /** Forward to the router anchor to preserve shell layout and focus styling. */
+  attributes: { "data-terp": "appshell-brand" };
+}) => ReactNode;
 
 interface AppShellBaseProps {
   /** Product / app title shown next to the logo at the top of the sidebar. */
@@ -275,6 +281,7 @@ function PanelIcon({ drawer }: { drawer: boolean }) {
       stroke="currentColor"
       strokeWidth={1.8}
       strokeLinecap="round"
+      {...glyphTreatment(useAppearance().icons)}
       aria-hidden="true"
       focusable={false}
     >
@@ -324,6 +331,7 @@ export function AppShell({
   defaultDrawerOpen = false,
   children,
 }: AppShellProps) {
+  const { navFrame, navLabels, indicator, mobileMenu, mobileNav = "menu", composition } = useAppearance();
   const resolve = useUiText();
   const strings = useStrings();
   const isMobile = useIsMobile();
@@ -455,6 +463,7 @@ export function AppShell({
   // else.
   const brand = renderBrandLink({
     to: "/",
+    attributes: { "data-terp": "appshell-brand" },
     children: (
       <>
         <BrandMark logo={logo} logoDark={logoDark} />
@@ -467,13 +476,19 @@ export function AppShell({
   // different parent — same markers, same link renderer, same labels. Which is the point:
   // the two placements are one navigation with two geometries, not two navigations, so
   // nothing about a link's identity or its active state depends on where it sits.
+  // Only short, ungrouped navigation fits a single strip. Use the same
+  // already-filtered destinations, current link and keyboard order as the
+  // menu. While the menu is open it alone owns the navigation landmark.
+  const sections = groupNav(nav, navGroups);
+  const links = isMobile && !drawerOpen && nav.length >= 2 && nav.length <= 4 &&
+    sections.length === 1 && sections[0]?.label === null ? mobileNav : "menu";
   const navigation = (
     <nav
       data-terp="appshell-nav"
       aria-label={strings.primaryNavigationLabel}
       onClick={isMobile ? closeDrawer : undefined}
     >
-      {groupNav(nav, navGroups).map((section, index) => {
+      {sections.map((section, index) => {
         const groupLabel = section.label === null ? null : resolve(section.label);
         // Only a labelled section needs an id, and only a DECLARED section can be labelled — the
         // default one has no declaration to carry a label. Keyed on the index rather than on
@@ -625,7 +640,13 @@ export function AppShell({
       data-variant={shellVariant}
       data-content-width={contentWidthAttribute}
       data-density={densityAttribute}
+      data-composition={composition === "standard" ? undefined : composition}
       data-nav-placement={navPlacementAttribute}
+      data-nav-frame={!isMobile && navFrame === "floating" ? "floating" : undefined}
+      data-nav-labels={!isMobile && !railCollapsed && navLabels === "below" ? "below" : undefined}
+      data-nav-indicator={!railCollapsed && indicator !== "bar" ? indicator : undefined}
+      data-phone-links={links === "menu" ? undefined : links}
+      data-mobile-menu={isMobile && mobileMenu !== "drawer" ? mobileMenu : undefined}
     >
       {/* First in the DOM, so it is the first thing a keyboard reaches on load — which is the
           whole contract, and why it cannot be placed anywhere more convenient. Visually hidden
@@ -692,6 +713,7 @@ export function AppShell({
           </div>
           {inlineActions && navigationToggle}
         </header>}
+        {links === "top" && navigation}
         {/* tabIndex -1 so the skip link actually MOVES focus. Following a fragment link sets
             the sequential-navigation starting point, but a non-focusable target leaves
             document.activeElement on <body> — so the link would jump the viewport and leave the
@@ -711,6 +733,7 @@ export function AppShell({
         {footer !== undefined && (
           <footer data-terp="appshell-footer">{footer}</footer>
         )}
+        {links === "bottom" && navigation}
       </div>
     </div>
   );

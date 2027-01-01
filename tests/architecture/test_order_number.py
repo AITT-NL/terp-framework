@@ -25,6 +25,7 @@ from tests.architecture.module_shape_fixtures import (
     assert_only_added,
     assert_registry_kept,
     list_as_release_054,
+    list_before_initials,
     other_shape,
 )
 
@@ -315,5 +316,29 @@ def test_neither_command_accepts_a_hybrid_schema(initial):
 def test_one_file_of_the_other_stock_shape_is_refused(initial, file):
     path = Path("app/modules/tickets", file)
     path.write_text(other_shape(file, registered(), "tickets", "tenant-private"))
+    with pytest.raises(ValueError, match="custom"):
+        proposal()
+
+
+@pytest.mark.parametrize("labelled", [False, True])
+def test_list_keeps_its_label_choice_across_edits(initial, labelled):
+    if not labelled:
+        list_before_initials()
+        commit()
+    assert proposal(proposal()["revision"])["status"] == "applied"
+    assert ("itemLabel=" in LIST.read_text()) is labelled
+    assert ('icon="tag"' in LIST.with_name("TicketsCreateForm.tsx").read_text()) is labelled
+    assert proposal()["status"] == "unchanged"
+    if labelled:
+        LIST.write_text(LIST.read_text().replace("itemLabel={(item) => item.name}", "itemLabel={(item) => item.id}"))
+        commit()
+        with pytest.raises(ValueError, match="custom"):
+            proposal()
+
+
+def test_changed_create_form_icon_is_not_rewritten(initial):
+    form = LIST.with_name("TicketsCreateForm.tsx")
+    form.write_text(form.read_text().replace('icon="tag"', 'icon="document"'))
+    commit()
     with pytest.raises(ValueError, match="custom"):
         proposal()

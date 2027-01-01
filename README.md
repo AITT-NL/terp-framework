@@ -85,6 +85,30 @@ root. It is rendered by `tools/render_reference_app.py`, never committed as a re
 `template-acceptance` runs its suite and its whole stack. See
 [apps/reference/README.md](apps/reference/README.md).
 
+## Give an app its own look
+
+Run `npm ci` at the repository root, then `npm run dev -w terp-workbench` and open
+[Compare looks](http://localhost:5175/?review=overview-page&look=harbor). Switch
+between eight starting points while keeping the same records. Try the Atlas
+preview beside a list, the compact Dispatch queue and the Weave status board.
+Choose the page layout, brand mark and symbol set independently. Open
+**Records → Directory** to compare the lists used by starter modules.
+Use **Compare** to view all eight versions of the same screen side by side.
+Try **Form** and **Detail**, switch to a phone or grayscale and open a design.
+In **Customize → Forms & records**, combine a form layout with a record style.
+You can also compare **Sign in** and **Home** independently.
+Try **Library** to see how buttons and icons work together. Use **Customize** to
+place the primary action, arrange cards or move the navigation. Set **Preview width**
+to a phone size and try opening the menu. **Component details** controls individual
+corners, borders and type weights.
+
+**Export** gives you the declarations for `frontend/src/theme.css` and the shell
+keys for `frontend/layout-contract.json`. Download `favicon.svg` for the browser tab.
+The optional `overview.ts` carries the
+app's `appearance` and the screen's `overview` settings. From an app's installed frontend,
+`npx terp-look --help` lists the same starting points. See the
+[workbench guide](apps/workbench/README.md#compare-reference-looks) for examples.
+
 ## Non‑negotiable defaults
 
 1. Python namespace **`terp.*`** (never `platform.*`). npm **`@terpjs/*`**. CLI **`terp`**.

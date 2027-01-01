@@ -158,6 +158,7 @@
   --radius-lg: 0.75rem;
   --radius-xl: 1rem;
   --radius-full: 9999px;
+  --table-heading-case: none;
   --border-width-thin: 1px;
   --border-width-base: 2px;
   --border-width-thick: 3px;
@@ -169,6 +170,7 @@
   --z-index-popover: 60;
   --z-index-tooltip: 70;
   --z-index-toast: 100;
+  --page-band-max-width: 100%;
   --shell-sidebar-width-expanded: 15rem;
   --shell-sidebar-width-collapsed: 4rem;
   --shell-header-height: 3rem;
@@ -209,13 +211,26 @@
   --font-letter-spacing-base: 0;
   --font-letter-spacing-wide: 0.08em;
   --color-sidebar-border: var(--color-border-subtle);
+  --color-nav-current-bg: var(--color-sidebar-accent);
+  --color-nav-current-fg: var(--color-sidebar-fg);
+  --color-tab-current-bg: var(--color-interactive-selected);
+  --color-tab-current-fg: var(--color-fg-default);
+  --shadow-button: var(--shadow-md);
   --shadow-surface: var(--shadow-sm);
   --radius-control: var(--radius-md);
   --radius-container: var(--radius-lg);
+  --button-label-weight: var(--font-weight-medium);
+  --field-baseline-width: var(--border-width-thin);
+  --card-border-width: var(--border-width-thin);
+  --card-padding: var(--space-4);
+  --table-heading-spacing: var(--font-letter-spacing-base);
   --page-title-size: var(--font-size-xl);
   --page-section-gap: var(--space-6);
   --font-family-heading: var(--font-family-sans);
   --font-weight-heading: var(--font-weight-semibold);
+  --radius-button: var(--radius-control);
+  --radius-field: var(--radius-control);
+  --radius-nav: var(--radius-control);
 }
 
 /* Twilight: an explicit choice via <html data-theme="twilight">.
@@ -276,6 +291,10 @@
   --color-chart-4: #92c8f6;
   --color-chart-5: #f7a0d4;
   --color-sidebar-border: var(--color-border-subtle);
+  --color-nav-current-bg: var(--color-sidebar-accent);
+  --color-nav-current-fg: var(--color-sidebar-fg);
+  --color-tab-current-bg: var(--color-interactive-selected);
+  --color-tab-current-fg: var(--color-fg-default);
 }
 
 /* Evening: an explicit choice via <html data-theme="evening">, or its earlier name "dark".
@@ -337,6 +356,10 @@
   --color-chart-4: #a78bfa;
   --color-chart-5: #f472b6;
   --color-sidebar-border: var(--color-border-subtle);
+  --color-nav-current-bg: var(--color-sidebar-accent);
+  --color-nav-current-fg: var(--color-sidebar-fg);
+  --color-tab-current-bg: var(--color-interactive-selected);
+  --color-tab-current-fg: var(--color-fg-default);
 }
 
 /* Night: an explicit choice via <html data-theme="night">, or its earlier name "midnight".
@@ -398,6 +421,10 @@
   --color-chart-4: #bc8cff;
   --color-chart-5: #f778ba;
   --color-sidebar-border: var(--color-border-subtle);
+  --color-nav-current-bg: var(--color-sidebar-accent);
+  --color-nav-current-fg: var(--color-sidebar-fg);
+  --color-tab-current-bg: var(--color-interactive-selected);
+  --color-tab-current-fg: var(--color-fg-default);
 }
 
 /* High contrast: an explicit choice via <html data-theme="contrast">.
@@ -458,6 +485,10 @@
   --color-chart-4: #4b1f79;
   --color-chart-5: #8c0a4d;
   --color-sidebar-border: var(--color-border-subtle);
+  --color-nav-current-bg: var(--color-sidebar-accent);
+  --color-nav-current-fg: var(--color-sidebar-fg);
+  --color-tab-current-bg: var(--color-interactive-selected);
+  --color-tab-current-fg: var(--color-fg-default);
 }
 
 /* Night: the OS preference, unless the app pinned any theme explicitly. */
@@ -518,5 +549,9 @@
     --color-chart-4: #bc8cff;
     --color-chart-5: #f778ba;
     --color-sidebar-border: var(--color-border-subtle);
+    --color-nav-current-bg: var(--color-sidebar-accent);
+    --color-nav-current-fg: var(--color-sidebar-fg);
+    --color-tab-current-bg: var(--color-interactive-selected);
+    --color-tab-current-fg: var(--color-fg-default);
   }
 }
