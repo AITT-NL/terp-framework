@@ -11,9 +11,9 @@
     "apps/workbench"
   ],
   "overrides": {
-    "js-yaml": "4.3.2",
-    "glob": "^14.0.6",
-    "minimatch": "^11.0.8",
+    "js-yaml": "4.3.3",
+    "glob": "^15.0.14",
+    "minimatch": "^11.0.33",
     "openapi-typescript": {
       "typescript": "^6.0.3"
     }
