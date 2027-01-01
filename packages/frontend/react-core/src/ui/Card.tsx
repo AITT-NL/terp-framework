@@ -1,3 +1,5 @@
+import type { IconName } from "@terpjs/contract";
+import { Icon } from "../icons";
 import type { HTMLAttributes, ReactNode } from "react";
 
 import type { SpaceToken } from "../layout";
@@ -30,6 +32,8 @@ export interface CardProps
   variant?: CardVariant;
   /** Optional section heading, rendered as an `<h3>` in the card's header row. */
   title?: UiText;
+  /** Decorative. The title alone names the section. */
+  titleIcon?: IconName;
   /** Optional muted one-liner under the title (what this block is about). */
   description?: UiText;
   /**
@@ -65,6 +69,7 @@ export interface CardProps
 export function Card({
   variant = "boxed",
   title,
+  titleIcon,
   description,
   actions,
   as: Component = "section",
@@ -86,7 +91,12 @@ export function Card({
       {hasHeader ? (
         <div data-terp="card-header">
           <div data-terp="card-heading">
-            {title !== undefined ? <h3 data-terp="card-title">{resolve(title)}</h3> : null}
+            {title !== undefined && (
+              <h3 data-terp="card-title">
+                {titleIcon && <Icon name={titleIcon} size="1.15em" />}
+                {resolve(title)}
+              </h3>
+            )}
             {description !== undefined ? (
               <p data-terp="card-description">{resolve(description)}</p>
             ) : null}

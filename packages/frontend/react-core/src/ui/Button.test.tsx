@@ -2,6 +2,7 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 
+import { AppearanceProvider } from "../appearance";
 import { Button } from "./Button";
 
 afterEach(cleanup);
@@ -36,6 +37,26 @@ describe("Button", () => {
     const icon = screen.getByTestId("ico");
     expect(button.contains(icon)).toBe(true);
     expect(button.textContent).toBe("iDo it");
+  });
+
+  it("inherits the primary face and icon side while explicit variants keep their meaning", () => {
+    render(
+      <AppearanceProvider appearance={{ buttonFace: "tonal", iconSide: "end" }}>
+        <Button icon="!">Run</Button>
+        <Button variant="danger" icon="!" iconSide="start">Delete</Button>
+        <Button variant="outline" loading>Save</Button>
+      </AppearanceProvider>,
+    );
+    const run = screen.getByRole("button", { name: "Run" });
+    expect(run).toHaveAttribute("data-button-face", "tonal");
+    expect(run.textContent).toBe("Run!");
+    const remove = screen.getByRole("button", { name: "Delete" });
+    expect(remove).not.toHaveAttribute("data-button-face");
+    expect(remove.textContent).toBe("!Delete");
+    const save = screen.getByRole("button", { name: "Save" });
+    expect(save).toHaveAttribute("data-variant", "outline");
+    expect(save).toBeDisabled();
+    expect(save.lastElementChild).toHaveAttribute("data-terp", "button-icon");
   });
 
   it("names a non-default size and leaves the standard control unmarked", () => {

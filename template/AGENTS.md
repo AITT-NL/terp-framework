@@ -97,6 +97,11 @@ direction and the reason
 in the brief, replace the status line with the date you wrote it, and change the brief in the
 same change as the screens whenever the design changes.
 
+From `frontend/`, run `npx terp-look --help` for starting points. Choose the treatment
+of navigation, buttons, fields, cards and table headings in the brief. Use
+`uv run terp guide theming` for the individual roles. Keep the existing brand and
+navigation groups when merging shell settings.
+
 Verify a populated list, a record detail and an empty search on a phone. Keep a record's
 reference in the DetailPage description. In a two-panel workflow, use
 `<Grid template="2:1" stackFirst="second">` for reference facts beside the decision panel.
@@ -192,3 +197,17 @@ budget bump in the same change (`npm run lint` runs the ratchet).
 Write a module by filling the fixed slots `models` / `schemas` / `service` /
 `router` / `module`; `terp guide module` shows the 10-minute path. When in doubt, run
 `terp guide` and let the gate guide you.
+
+## App identity
+
+Pick the starting look in the workbench, then check the sign-in screen,
+home and a generated module at desktop and phone widths. Set `signIn`,
+`hubLayout`, `listMarker`, `formLayout` and `detailLayout` independently in
+`appearance`. Check the editing and detail screens too. Give a name Field
+`icon="tag"` when useful and keep its translated label. Use
+`columns={overview.detail}` on DetailPage with two or three direct Cards
+to follow the exported arrangement. Keep custom form grids explicit.
+Give each `HubCard` a destination-specific `Icon`. For a `ResourceList`,
+return its visible record name from `itemLabel` so initials follow the
+displayed name. Keep the full label in `renderItem`. Never use a hidden
+field or a record identifier for a decorative marker.

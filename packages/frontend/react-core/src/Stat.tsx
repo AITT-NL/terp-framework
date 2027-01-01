@@ -1,6 +1,7 @@
 import { useContext, useEffect } from "react";
 import type { ReactNode } from "react";
 
+import { useAppearance } from "./appearance";
 import { formatList, useFormatNumber } from "./format";
 import { HeadlineContext } from "./layoutContract";
 import { useLocale } from "./locale";
@@ -59,6 +60,8 @@ export type StatTarget = Omit<MeterProps, "value" | "label" | "max"> & {
 };
 
 export interface StatProps {
+  /** An optional decorative glyph. The label remains the accessible name. */
+  icon?: ReactNode;
   /** What the figure is ("Open orders"). Printed above the value, and the target meter's name. */
   label: UiText;
   /**
@@ -178,6 +181,7 @@ const round = (value: number) => Math.round(value * 100) / 100;
  * ```
  */
 export function Stat({
+  icon,
   label,
   value,
   format,
@@ -237,7 +241,10 @@ export function Stat({
   const showsTarget = target !== undefined && typeof value === "number" && Number.isFinite(value);
   return (
     <span data-terp="stat" data-headline={headline ? "true" : undefined}>
-      <span data-terp="stat-label">{resolve(label)}</span>
+      <span data-terp="stat-label">
+        {icon != null && <span data-terp="stat-icon" aria-hidden="true">{icon}</span>}
+        {resolve(label)}
+      </span>
       <span data-terp="stat-value" data-empty={printed === DASH ? "true" : undefined}>
         {printed}
       </span>
@@ -289,6 +296,8 @@ export function Stat({
 }
 
 export interface StatGroupProps {
+  /** Inline counts, aligned columns, or individually framed figures. */
+  layout?: "inline" | "columns" | "tiles";
   /** The figures: `Stat`s, one of which may be the page's headline. */
   children: ReactNode;
 }
@@ -297,6 +306,12 @@ export interface StatGroupProps {
  * Groups related figures in a wrapping row. Simple counts take the width of their text.
  * Figures with a delta, chart, target or caption get room for their supporting information.
  */
-export function StatGroup({ children }: StatGroupProps) {
-  return <span data-terp="stat-group">{children}</span>;
+export function StatGroup({ children, layout: requested }: StatGroupProps) {
+  const { composition } = useAppearance();
+  const layout = requested ?? (
+    composition === "dashboard" || composition === "monitor" ? "tiles"
+      : composition === "index" || composition === "inspector" ? "columns"
+        : "inline"
+  );
+  return <span data-terp="stat-group" data-layout={layout === "inline" ? undefined : layout}>{children}</span>;
 }

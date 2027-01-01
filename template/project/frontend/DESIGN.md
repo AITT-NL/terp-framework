@@ -44,6 +44,30 @@ For a decision beside reference facts, use a two-panel Grid with `stackFirst="se
 lead with the decision on phones. Place its action after the information needed to take it.
 Check a search with zero matches and reach the next action with the keyboard.
 
+### Component choices
+
+Describe how people recognise the current destination, distinguish actions from fields
+and scan a record or a dense table. Use `StatGroup` with `layout="columns"` to
+compare counts or `layout="tiles"` for separate figures. Choose `desktopLayout="grid"`
+on a `DataView` when people recognise records by a few labelled facts. Keep the table
+for comparing a column across many rows. For a list of records with labelled fields
+choose `desktopLayout="list"`. Decide whether creating a record belongs at the title or
+in the collection toolbar. Try the app's icon style, action emphasis and mobile menu
+together. Run `npx terp-look atlas --overview` to see the `appearance` options for
+`renderTerpApp` and the layout choices for the screen. From
+`frontend/`, use `npx terp-look --help` to compare starting points. Use `--radius-button`,
+`--radius-field` and `--radius-nav` for independent shapes. Pair the current link's
+`--color-nav-current-bg` and `--color-nav-current-fg`. Record the intent here and keep
+the values in the sheets.
+
+Choose a mark, a symbol set and a page composition. Compare the list, detail and
+form in greyscale. A reader should be able to pick out the current destination
+and the primary action by shape and position. For a side preview use `cardPreview`
+on a list. For a status board, supply `groupCardsBy` on a grid.
+The browser tab uses `public/favicon.svg`. Replace that asset with your own or use
+`npx terp-look grove --mark`. The shell and sign-in use `appearance.mark`. For
+custom artwork set `shell.brand.logo` and optionally `logoDark` in the layout contract.
+
 ### Shared styling rules
 
 | Element | Framework default |
@@ -73,3 +97,12 @@ message if it helps.
 ## Not this
 
 What this app must not look like, in a sentence or two.
+
+### First screens
+
+Preview sign-in and the module index before choosing a composition. The
+`signIn` illustration, `hubLayout` and `listMarker` can change independently.
+Compare `formLayout` and `detailLayout` with realistic field names, validation
+errors, a new record without history and an existing record with activity.
+Check a long product name, an empty list and the keyboard path to the
+primary task. Give each destination an icon with a distinct meaning.

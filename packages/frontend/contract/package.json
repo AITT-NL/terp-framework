@@ -9,10 +9,13 @@
     "./openapi.json": "./openapi.json",
     "./tokens.css": "./src/tokens.css",
     "./tokens.manifest.json": "./src/tokens.manifest.json",
+    "./looks": "./src/looks.js",
+    "./marks": "./src/marks.js",
     "./contrast": "./src/contrast.js"
   },
   "types": "./src/index.ts",
   "bin": {
+    "terp-look": "bin/terp-look.js",
     "terp-routes": "./bin/terp-routes.js"
   },
   "scripts": {

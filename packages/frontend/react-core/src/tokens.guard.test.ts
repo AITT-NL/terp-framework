@@ -157,7 +157,7 @@ const BARE_TYPE_LITERALS: Record<string, Record<string, number>> = {
   //
   // Four `0`s again: the page-title role defaults to sm, where the tight step is worth nothing, and it
   // takes the trail's plain tracking as it did before 0.28.0 set it at xl.
-  "letter-spacing": { "0": 3, "0.06em": 1, inherit: 1 },
+  "letter-spacing": { "0": 2, "0.06em": 1, inherit: 1 },
 };
 
 describe("design tokens", () => {

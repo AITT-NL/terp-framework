@@ -1,0 +1,16 @@
+.stage {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  min-height: 100dvh;
+  background: var(--color-bg-canvas);
+  gap: var(--space-4);
+  padding-block: var(--space-4);
+}
+.actions { display: flex; align-items: center; gap: var(--space-4); }
+.stage iframe {
+  border: 0;
+  max-width: 100vw;
+  border-radius: var(--radius-container);
+  box-shadow: var(--shadow-lg);
+}

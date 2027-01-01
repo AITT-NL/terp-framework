@@ -3,13 +3,13 @@
 // card per area below. Both are placeholders until the first module lands -- point the cards at
 // its routes, and give each figure its live value (`uv run terp guide layouts`). Every stable
 // label is a cataloged UiText descriptor.
-import { DashboardPage, Grid, HubCard, Stat, StatGroup, Text, Trans } from "@terpjs/react-core";
+import { DashboardPage, Grid, HubCard, Icon, Stat, StatGroup, Text, Trans } from "@terpjs/react-core";
 import { Link } from "@tanstack/react-router";
 {%- else %}
 {%- if layout in ['process', 'portal'] -%}
 // The {{ layout }} landing is a placeholder HubPage. Point its cards at real module routes
 // as those modules arrive; every stable label is a cataloged UiText descriptor.
-import { HubCard, HubPage, Trans } from "@terpjs/react-core";
+import { HubCard, HubPage, Icon, Trans } from "@terpjs/react-core";
 import { Link } from "@tanstack/react-router";
 {%- endif %}
 {%- endif %}
@@ -66,6 +66,7 @@ export function Home() {
       <Grid as="ul" template="1:1:1">
         <HubCard
           to="/"
+          icon={<Icon name="grid" />}
           title={FIRST_TITLE}
           description={FIRST_DESCRIPTION}
           renderLink={({ to, children }) => <Link to={to}>{children}</Link>}
@@ -79,6 +80,7 @@ export function Home() {
 {% if layout == 'process' -%}
       <HubCard
         to="/"
+        icon={<Icon name="bell" />}
         title={NEW_TITLE}
         description={NEW_DESCRIPTION}
         stat={<Trans id="home.process.new.stat" message="Te beoordelen" />}
@@ -86,6 +88,7 @@ export function Home() {
       />
       <HubCard
         to="/"
+        icon={<Icon name="clock" />}
         title={ACTIVE_TITLE}
         description={ACTIVE_DESCRIPTION}
         stat={<Trans id="home.process.active.stat" message="Actief" />}
@@ -93,6 +96,7 @@ export function Home() {
       />
       <HubCard
         to="/"
+        icon={<Icon name="check" />}
         title={DONE_TITLE}
         description={DONE_DESCRIPTION}
         stat={<Trans id="home.process.done.stat" message="Archief" />}
@@ -101,6 +105,7 @@ export function Home() {
 {%- elif layout == 'portal' -%}
       <HubCard
         to="/"
+        icon={<Icon name="folder" />}
         title={CASES_TITLE}
         description={CASES_DESCRIPTION}
         stat={<Trans id="home.portal.cases.stat" message="Persoonlijk" />}
@@ -108,6 +113,7 @@ export function Home() {
       />
       <HubCard
         to="/"
+        icon={<Icon name="list" />}
         title={ACTIONS_TITLE}
         description={ACTIONS_DESCRIPTION}
         stat={<Trans id="home.portal.actions.stat" message="Actie nodig" />}

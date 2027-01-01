@@ -2,6 +2,9 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 
+import { AppearanceProvider } from "./appearance";
+import { FormPage } from "./FormPage";
+import { Card } from "./ui/Card";
 import { DetailPage } from "./DetailPage";
 import { NavLinkContext } from "./navLink";
 import { OverviewPage } from "./OverviewPage";
@@ -508,5 +511,52 @@ describe("Page's summary band", () => {
       expect(container.querySelector('[data-terp="page-summary"]')).toBeNull();
       unmount();
     }
+  });
+});
+
+describe("page-specific appearance", () => {
+  it("only identifies the selected page archetype", () => {
+    const parent = [{ label: "Items", to: "/items" }];
+    render(
+      <AppearanceProvider appearance={{ formLayout: "numbered", detailLayout: "sidebar" }}>
+        <FormPage title="Create" parents={parent}>Form</FormPage>
+        <DetailPage title="Details" parents={parent}>Record</DetailPage>
+        <Page title="Other">Plain</Page>
+      </AppearanceProvider>,
+    );
+    const [form, record, other] = screen.getAllByRole("article");
+    expect(form).toHaveAttribute("data-form-layout", "numbered");
+    expect(form).not.toHaveAttribute("data-detail-layout");
+    expect(record).toHaveAttribute("data-detail-layout", "sidebar");
+    expect(record).not.toHaveAttribute("data-form-layout");
+    expect(other).not.toHaveAttribute("data-form-layout");
+    expect(other).not.toHaveAttribute("data-detail-layout");
+  });
+
+  it("places activity beside the first two panels and preserves names without visible icon text", () => {
+    const panels = (history: boolean) => (
+      <AppearanceProvider appearance={{ detailLayout: "sidebar" }}>
+        <DetailPage title="Item" parents={[]} columns="1:2">
+          <Card title="First" titleIcon="tag" />
+          <Card title="Second" />
+          {history && <Card title="History" />}
+        </DetailPage>
+      </AppearanceProvider>
+    );
+    const view = render(panels(true));
+    const first = screen.getByRole("heading", { name: "First" });
+    expect(first.querySelector('[data-terp="icon"]')).toHaveAttribute("aria-hidden", "true");
+    expect(first.closest('[data-terp="stack"]')).not.toBeNull();
+    expect(screen.getByText("History").closest('[data-terp="stack"]')).toBeNull();
+    expect(view.container.querySelector('[data-terp="grid"]')!.children).toHaveLength(2);
+    view.rerender(panels(false));
+    expect(view.container.querySelector('[data-terp="stack"]')).toBeNull();
+    expect(view.container.querySelector('[data-terp="grid"]')!.children).toHaveLength(2);
+  });
+
+  it("leaves a mixed body exposed to the slot check even with a column choice", () => {
+    render(<DetailPage title="Item" parents={[]} columns="1:1"><Card title="Facts" /><aside>Other</aside></DetailPage>);
+    expect(screen.getByText("Other").parentElement).toBe(screen.getByRole("article"));
+    expect(screen.getByRole("article")).not.toHaveAttribute("data-detail-layout");
   });
 });

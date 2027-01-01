@@ -1,5 +1,10 @@
+import { marks } from "@terpjs/contract/marks";
 import type { IconName } from "@terpjs/contract";
-import type { ReactNode } from "react";
+import { cloneElement, type ReactNode } from "react";
+
+import { useAppearance, type AppAppearance } from "./appearance";
+import { symbols } from "./symbols";
+import { solidGlyphs } from "./solidGlyphs";
 
 import { injectTerpStyles } from "./styles";
 
@@ -483,6 +488,41 @@ const GLYPHS = {
  */
 export const ICON_GLYPHS: Record<string, ReactNode> = GLYPHS;
 
+/** Small control symbols (sort arrows, menu and table controls) have their own
+ * geometry. A bold stroke keeps the inside of a search lens or a table legible. */
+export function glyphTreatment(style: AppAppearance["icons"]) {
+  switch (style) {
+    case "solid": return { strokeWidth: 3 } as const;
+    case "sharp": return { strokeWidth: 1.6, strokeLinecap: "square", strokeLinejoin: "miter" } as const;
+    case "duotone": return { fill: "currentColor", fillOpacity: 0.18, strokeWidth: 2 } as const;
+    default: return {};
+  }
+}
+
+function useGlyph(name?: string): ReactNode {
+  const { icons, symbols: family = "standard", iconDrawings } = useAppearance();
+  if (!name || !Object.hasOwn(GLYPHS, name)) return undefined;
+  const key = name as IconName;
+  const drawing = iconDrawings?.[key] ?? symbols[family]?.[key];
+  if (drawing) {
+    const filled = drawing.filled && (iconDrawings?.[key] !== undefined || icons === "solid");
+    return (
+      <svg {...svgProps} {...glyphTreatment(icons)} fill={filled || icons === "duotone" ? "currentColor" : "none"}>
+        <path d={drawing.path} fillRule="evenodd" stroke={filled ? "none" : undefined}
+          strokeWidth={drawing.filled && !filled ? 1.25 : undefined} fillOpacity={filled ? 1 : undefined} />
+      </svg>
+    );
+  }
+  if (icons === "solid") {
+    return (
+      <svg {...svgProps} stroke="none" fill="currentColor">
+        <path fillRule="evenodd" d={solidGlyphs[key]} />
+      </svg>
+    );
+  }
+  return !icons || icons === "line" ? GLYPHS[key] : cloneElement(GLYPHS[key], glyphTreatment(icons));
+}
+
 export interface NavIconProps {
   /** Glyph name (a `NavItem.icon` value); unknown / missing falls back to the initial. */
   name?: string;
@@ -495,7 +535,7 @@ export interface NavIconProps {
  * letter in a tile — every nav item stays recognisable in the collapsed icon rail.
  */
 export function NavIcon({ name, label }: NavIconProps) {
-  const glyph = name !== undefined ? ICON_GLYPHS[name] : undefined;
+  const glyph = useGlyph(name);
   return (
     <span aria-hidden="true" data-terp="nav-icon">
       {glyph ?? (
@@ -541,7 +581,7 @@ export interface IconProps {
  * the caller may fall back to a text label.
  */
 export function Icon({ name, size = "1em", title }: IconProps) {
-  const glyph = ICON_GLYPHS[name];
+  const glyph = useGlyph(name);
   if (glyph === undefined) {
     return null;
   }
@@ -560,32 +600,12 @@ export function Icon({ name, size = "1em", title }: IconProps) {
   );
 }
 
-/**
- * The placeholder product mark: an abstract, token-coloured tile the shell shows
- * at the top of the sidebar until an app supplies its own `logo` (any rendered
- * node — an `<img>`, an inline SVG). Deliberately generic, so a generated app
- * looks intentional on day one and the replacement seam is obvious.
- */
+/** Used in the shell and sign-in when the app has not supplied its own artwork. */
 export function TerpMark() {
+  const { mark = "fold" } = useAppearance();
   return (
-    <svg
-      width="28"
-      height="28"
-      viewBox="0 0 28 28"
-      role="img"
-      aria-hidden="true"
-      focusable={false}
-    >
-      <rect width="28" height="28" rx="7" fill="var(--color-brand-primary)" />
-      <path
-        d="M7 10.5 14 6l7 4.5M9 12.5V21h10v-8.5"
-        fill="none"
-        stroke="var(--color-brand-primary-contrast)"
-        strokeWidth="1.8"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
+    <svg width="28" height="28" viewBox="0 0 32 32" role="img" aria-hidden="true" focusable={false}>
+      <path d={marks[mark]} fillRule="evenodd" fill={mark === "fold" ? "var(--color-brand-primary)" : "currentColor"} />
     </svg>
   );
 }
-

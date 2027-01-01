@@ -1,3 +1,5 @@
+import type { IconName } from "@terpjs/contract";
+import { Icon } from "./icons";
 import { cloneElement, isValidElement, useId } from "react";
 import type { HTMLAttributes, ReactNode } from "react";
 
@@ -12,6 +14,8 @@ injectTerpStyles();
 export interface FieldProps {
   /** The field label (also the control's accessible name — the control is wrapped in the `<label>`). */
   label: UiText;
+  /** A decorative symbol alongside the visible label. */
+  icon?: IconName;
   /** The control: an `<Input>`, `<Select>`, or `<Textarea>`. */
   children: ReactNode;
   /** A field-level error (e.g. mapped from a 422), shown under the control. */
@@ -42,7 +46,7 @@ export interface FieldProps {
  * enters the accessibility tree exactly when the error appears, which is the event `alert` exists
  * to report.
  */
-export function Field({ label, children, error, hint }: FieldProps) {
+export function Field({ label, icon, children, error, hint }: FieldProps) {
   const resolve = useUiText();
   const strings = useStrings();
   const required =
@@ -89,6 +93,7 @@ export function Field({ label, children, error, hint }: FieldProps) {
     <div data-terp="field">
       <label data-terp="field-label">
         <span data-terp="field-label-text">
+          {icon && <Icon name={icon} size="1.15em" />}
           <span id={labelId}>{resolve(label)}</span>
           {required && <small aria-hidden="true">{strings.fieldRequired}</small>}
         </span>

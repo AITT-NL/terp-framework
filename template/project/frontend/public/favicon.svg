@@ -1,15 +1,7 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<!-- Shared by the browser tab, shell and sign-in. Keep fixed SVG colours readable
-     against either surface when the app theme differs from the operating system. -->
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 28" width="28" height="28">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
   <style>
-    .ground { fill: #374db8; }
-    .mark { fill: none; stroke: #ffffff; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-    @media (prefers-color-scheme: dark) {
-      .ground { fill: #bcc5ff; }
-      .mark { stroke: #19234b; }
-    }
+    path { fill: #31416c; }
+    @media (prefers-color-scheme: dark) { path { fill: #b7c8ff; } }
   </style>
-  <rect class="ground" width="28" height="28" rx="7" />
-  <path class="mark" d="M7 10.5 14 6l7 4.5M9 12.5V21h10v-8.5" />
+  <path fill-rule="evenodd" d="M2 5h20l-5 5H2zm20 0h8L12 27H4zM16 27l14-17v9l-7 8Z" />
 </svg>

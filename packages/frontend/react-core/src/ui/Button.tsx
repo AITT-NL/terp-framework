@@ -1,11 +1,12 @@
 import type { ButtonHTMLAttributes, ReactNode } from "react";
 
+import { useAppearance } from "../appearance";
 import { InlineSpinner } from "../LoadingState";
 import { injectTerpStyles } from "../styles";
 
 injectTerpStyles();
 
-export type ButtonVariant = "primary" | "secondary" | "danger" | "ghost";
+export type ButtonVariant = "primary" | "secondary" | "danger" | "ghost" | "outline" | "tonal" | "raised";
 
 /** Control size: `"md"` is the standard control and needs no attribute (see below). */
 export type ButtonSize = "sm" | "md" | "lg";
@@ -34,7 +35,9 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
    * consumers could not ask for.
    */
   fullWidth?: boolean;
-  /** Optional leading icon, rendered before `children` (e.g. `<Icon name="plus" />`). */
+  /** Override the app's preferred side for this button, for example on a Next action. */
+  iconSide?: "start" | "end";
+  /** Optional decorative icon, replaced in the same slot while loading. */
   icon?: ReactNode;
 }
 
@@ -67,17 +70,23 @@ export function Button({
   loading = false,
   fullWidth = false,
   icon,
+  iconSide,
   type = "button",
   disabled,
   children,
   ...rest
 }: ButtonProps) {
-  const leading = loading ? <InlineSpinner size={14} /> : icon;
+  const appearance = useAppearance();
+  const face = variant === "primary" ? appearance.buttonFace : undefined;
+  const trailing = (iconSide ?? appearance.iconSide) === "end";
+  const graphic = loading ? <InlineSpinner size={14} /> : icon;
+  const slot = graphic != null && <span aria-hidden="true" data-terp="button-icon">{graphic}</span>;
   return (
     <button
       type={type}
       data-terp="button"
       data-variant={variant}
+      data-button-face={face === "solid" ? undefined : face}
       data-size={size === "md" ? undefined : size}
       data-loading={loading ? "true" : undefined}
       data-full-width={fullWidth ? "true" : undefined}
@@ -85,12 +94,9 @@ export function Button({
       aria-busy={loading ? true : undefined}
       {...rest}
     >
-      {leading !== undefined && leading !== null && (
-        <span aria-hidden="true" data-terp="button-icon">
-          {leading}
-        </span>
-      )}
+      {!trailing && slot}
       {children}
+      {trailing && slot}
     </button>
   );
 }

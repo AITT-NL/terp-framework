@@ -68,6 +68,12 @@ Designing an app's screens (the brief, the direction, the voice, the review)
   its brand colour, density, where the navigation sits, the content width. Never a variant
   per block: a Card looks the same on every screen of an app, and the app as a whole looks like its own.
 
+  Say how someone will recognise the app in a list and a form. Specify what the
+  current destination looks like, how buttons differ from fields, and how a card
+  or column heading separates its content. Compare starting points with
+  npx terp-look --help in frontend/. Keep a house style by taking only the
+  declarations that should differ.
+
 - THE WORDS ARE PART OF THE DESIGN. Every heading, label and message speaks in the voice the
   brief names, in the words of the people's work rather than the app's: a heading says what
   the screen holds ("Open invoices"), not what the software is ("Invoice management"); a

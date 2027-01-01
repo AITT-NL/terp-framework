@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { NavItem } from "@terpjs/contract";
 
+import { AppearanceProvider } from "./appearance";
 import { AppShell, SIDEBAR_STORAGE_KEY } from "./AppShell";
 import { LOCALE_NL, LocaleProvider } from "./locale";
 
@@ -44,6 +45,28 @@ function stubMobileViewport() {
 }
 
 describe("AppShell", () => {
+  it("keeps long or grouped mobile navigation in the menu without dropping the footer", () => {
+    stubMobileViewport();
+    const view = (items: NavItem[]) => (
+      <AppearanceProvider appearance={{ mobileNav: "bottom" }}>
+        <AppShell title="Reports" nav={items} navGroups={[{ id: "team", label: "Team", order: 1 }]}
+          renderLink={(item, children) => <a href={item.to}>{children}</a>}
+          navFooter={<p>Account</p>}>
+          <p>Body</p>
+        </AppShell>
+      </AppearanceProvider>
+    );
+    const { rerender } = render(view([...nav, ...["A", "B", "C"].map(label => ({ label, to: "/" + label }))]));
+    expect(screen.queryByRole("navigation")).toBeNull();
+    rerender(view(nav.map(item => ({ ...item, group: "team" }))));
+    expect(screen.queryByRole("navigation")).toBeNull();
+    rerender(view(nav));
+    expect(screen.getAllByRole("navigation")).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Open navigation" }));
+    expect(screen.getAllByRole("navigation")).toHaveLength(1);
+    expect(screen.getByRole("dialog")).toHaveTextContent("Account");
+  });
+
   it("renders the landmarks, brand, and the nav via renderLink — and NO footer", () => {
     renderShell();
 

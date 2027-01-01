@@ -253,6 +253,26 @@ describe("token manifest", () => {
     }
   });
 
+  it("publishes the part, type, readers and fallback of every component role", () => {
+    const parts = JSON.parse(fs.readFileSync(here("../component-roles.json"), "utf8"));
+    const roles = manifest.tokens.filter(({ role }) => role);
+    expect(roles.map(({ name }) => name).sort()).toEqual(Object.keys(parts).sort());
+    for (const { name, role, themeable, values } of roles) {
+      expect(role, name).toEqual({
+        ...parts[name],
+        kind: themeable ? "paint" : "form",
+        fallback: base.get(name),
+      });
+      expect(role.readers.length, name).toBeGreaterThan(0);
+      expect(new Set(Object.values(values)), name).toEqual(new Set([role.fallback]));
+      if (themeable) {
+        expect(role.type).toBe("opaque-color");
+        expect(manifest.textPairs.some(({ fg, bg, reading }) =>
+          (fg === name || bg === name) && reading === "secondary"), name).toBe(true);
+      }
+    }
+  });
+
   it("says it is generated", () => {
     // The file is committed, so the next person to open it needs to know editing it is futile.
     expect(manifest.$comment).toContain("Generated");

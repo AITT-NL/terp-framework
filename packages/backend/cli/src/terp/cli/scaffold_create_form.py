@@ -28,7 +28,7 @@ export function __PASCAL__CreateForm({ nameLabel, onCreate }: CreateFormProps) {
 
   return (
     <Stack as="form" onSubmit={onSubmit}>
-      <Field label={nameLabel}>
+      <Field label={nameLabel}__NAME_ICON__>
         <Input
           required
           maxLength={200}

@@ -1,6 +1,8 @@
 import { useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 
+import { LoginArt } from "./LoginArt";
+import { useAppearance } from "./appearance";
 import { BrandMark } from "./BrandMark";
 import type { UiText } from "./uiText";
 import { useErrorMessage } from "./errorMessages";
@@ -125,96 +127,111 @@ export function LoginView({ title, logo, logoDark, ssoProviders = [], devCredent
       : null;
 
   return (
-    <main data-terp="login-view">
+    <LoginFrame title={title} logo={logo} logoDark={logoDark}>
+      <Form data-terp="login-form" onSubmit={onSubmit}>
+        {/* Labelled through `Field`, not by placeholder. A placeholder is not an
+            accessible name and it disappears the moment someone types, so the field a
+            user is halfway through filling has nothing identifying it — WCAG 3.3.2 asks
+            for a label that survives typing. It also made these two inputs unreachable
+            by `getByLabel`, so every app's very first screen was the one place its own
+            tests could not address by name. The framework's own answer was already here:
+            `Field` wraps the control in a `<label>`, which is why it needs no id wiring.
+            The comment below is left because it dates the omission — an autocomplete
+            token was considered for these fields and a label was not. */}
+        <div data-terp="login-email">
+          <Field label={strings.email}>
+            <Input
+              type="email"
+              // Neither field declared an autocomplete token, so no password manager offered to
+              // fill or save this form — the one place in the framework where that matters most.
+              autoComplete="username"
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+              required
+            />
+          </Field>
+        </div>
+        <div data-terp="login-password">
+          <Field label={strings.password}>
+            <Input
+              type="password"
+              autoComplete="current-password"
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              required
+            />
+          </Field>
+        </div>
+        <div data-terp="login-submit">
+          <Button type="submit" fullWidth loading={busy}>
+            {busy ? strings.signingIn : strings.signIn}
+          </Button>
+        </div>
+        {devCredentials ? (
+          <Button
+            type="button"
+            variant="ghost"
+            fullWidth
+            disabled={busy}
+            onClick={() => {
+              setEmail(devCredentials.email);
+              setPassword(devCredentials.password);
+              setError(null);
+            }}
+          >
+            {strings.fillDevCredentials}
+          </Button>
+        ) : null}
+      </Form>
+      {ssoProviders.length > 0 ? (
+        <>
+          <div data-terp="login-separator" aria-hidden="true">
+            <span data-terp="login-separator-rule" />
+            <span>{strings.orSeparator}</span>
+            <span data-terp="login-separator-rule" />
+          </div>
+          <div data-terp="login-sso">
+            {ssoProviders.map((provider) => (
+              <Button
+                key={provider.name}
+                type="button"
+                variant="secondary"
+                fullWidth
+                disabled={busy}
+                onClick={() => void onSso(provider)}
+              >
+                {`${strings.continueWith} ${resolve(provider.label ?? provider.name)}`}
+              </Button>
+            ))}
+          </div>
+        </>
+      ) : null}
+      {error ?? ssoError ? (
+        <p role="alert" data-terp="login-error">
+          {error ?? ssoError}
+        </p>
+      ) : null}
+    </LoginFrame>
+  );
+}
+
+export type LoginFrameProps = Pick<LoginViewProps, "title" | "logo" | "logoDark"> & { children: ReactNode };
+
+/** Shared visual frame for a custom signed-out screen. Authentication stays with its form. */
+export function LoginFrame({ title, logo, logoDark, children }: LoginFrameProps) {
+  const { signIn = "card" } = useAppearance();
+  const resolve = useUiText();
+  const strings = useStrings();
+  return (
+    <main data-terp="login-view" data-sign-in={signIn === "card" ? undefined : signIn}>
+      {signIn !== "card" && <LoginArt scene={signIn} />}
       <div data-terp="login-card">
         <div data-terp="login-brand">
           <BrandMark logo={logo} logoDark={logoDark} />
           {title !== undefined ? <strong>{resolve(title)}</strong> : <h1 data-terp="login-title">{strings.signIn}</h1>}
         </div>
         {title !== undefined && <h1 data-terp="login-title">{strings.signIn}</h1>}
-        <Form data-terp="login-form" onSubmit={onSubmit}>
-          {/* Labelled through `Field`, not by placeholder. A placeholder is not an
-              accessible name and it disappears the moment someone types, so the field a
-              user is halfway through filling has nothing identifying it — WCAG 3.3.2 asks
-              for a label that survives typing. It also made these two inputs unreachable
-              by `getByLabel`, so every app's very first screen was the one place its own
-              tests could not address by name. The framework's own answer was already here:
-              `Field` wraps the control in a `<label>`, which is why it needs no id wiring.
-              The comment below is left because it dates the omission — an autocomplete
-              token was considered for these fields and a label was not. */}
-          <div data-terp="login-email">
-            <Field label={strings.email}>
-              <Input
-                type="email"
-                // Neither field declared an autocomplete token, so no password manager offered to
-                // fill or save this form — the one place in the framework where that matters most.
-                autoComplete="username"
-                value={email}
-                onChange={(event) => setEmail(event.target.value)}
-                required
-              />
-            </Field>
-          </div>
-          <div data-terp="login-password">
-            <Field label={strings.password}>
-              <Input
-                type="password"
-                autoComplete="current-password"
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-                required
-              />
-            </Field>
-          </div>
-          <div data-terp="login-submit">
-            <Button type="submit" fullWidth loading={busy}>
-              {busy ? strings.signingIn : strings.signIn}
-            </Button>
-          </div>
-          {devCredentials ? (
-            <Button
-              type="button"
-              variant="ghost"
-              fullWidth
-              disabled={busy}
-              onClick={() => {
-                setEmail(devCredentials.email);
-                setPassword(devCredentials.password);
-                setError(null);
-              }}
-            >
-              {strings.fillDevCredentials}
-            </Button>
-          ) : null}
-        </Form>
-        {ssoProviders.length > 0 ? (
-          <>
-            <div data-terp="login-separator" aria-hidden="true">
-              <span data-terp="login-separator-rule" />
-              <span>{strings.orSeparator}</span>
-              <span data-terp="login-separator-rule" />
-            </div>
-            <div data-terp="login-sso">
-              {ssoProviders.map((provider) => (
-                <Button
-                  key={provider.name}
-                  type="button"
-                  variant="secondary"
-                  fullWidth
-                  disabled={busy}
-                  onClick={() => void onSso(provider)}
-                >
-                  {`${strings.continueWith} ${resolve(provider.label ?? provider.name)}`}
-                </Button>
-              ))}
-            </div>
-          </>
-        ) : null}
-        {error ?? ssoError ? (
-          <p role="alert" data-terp="login-error">
-            {error ?? ssoError}
-          </p>
-        ) : null}
+        {children}
       </div>
     </main>
   );

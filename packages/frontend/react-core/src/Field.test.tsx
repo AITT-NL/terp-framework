@@ -283,3 +283,10 @@ describe("Field — what it says is not part of its control", () => {
     expect(box).toBeChecked();
   });
 });
+
+it("keeps a labelled control and its hint accessible with a decorative icon", () => {
+  render(<Field label="Name" icon="tag" hint="Use a short name"><Input /></Field>);
+  const input = screen.getByRole("textbox", { name: "Name" });
+  expect(input.closest("label")!.querySelector('[data-terp="icon"]')!.getAttribute("aria-hidden")).toBe("true");
+  expect(document.getElementById(input.getAttribute("aria-describedby")!)!.textContent).toContain("Use a short name");
+});

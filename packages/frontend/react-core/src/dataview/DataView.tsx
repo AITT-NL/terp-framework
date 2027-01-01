@@ -8,7 +8,7 @@ import { ErrorState } from "../ErrorState";
 import { useFormatNumber } from "../format";
 import type { BadgeTone } from "../ui/Badge";
 import type { UiText } from "../uiText";
-import { DataViewCardList } from "./DataViewCardList";
+import { DataViewCardList, type CardArrangement } from "./DataViewCardList";
 import { DataViewPagination } from "./DataViewPagination";
 import type { DataViewRowActionsLayout } from "./DataViewRowActions";
 import { DataViewTable } from "./DataViewTable";
@@ -33,7 +33,7 @@ import { resolveRowFlag } from "./types";
 /** Embedded views render all rows; the parent owns paging. */
 const EMBEDDED_PAGE_SIZE = 10_000;
 
-interface DataViewBaseProps<T> {
+interface DataViewBaseProps<T> extends CardArrangement<T> {
   /**
    * The collection's name, as the panel's heading — with its count beside it once the
    * repository has said how many there are (ADR 0169 §5).
@@ -75,6 +75,10 @@ interface DataViewBaseProps<T> {
   searchScope?: DataViewSearchScope;
   pageSizeOptions?: number[];
   initialPageSize?: number;
+  /** Initial wide-screen presentation. A manual table/card choice still wins. */
+  desktopLayout?: "table" | "grid" | "list";
+  /** Upper bound on cards per row. Narrow containers always reflow. */
+  gridColumns?: "auto" | "two" | "three" | "four";
   renderExpanded?: (row: T) => ReactNode;
   /**
    * Which rows actually have something behind the chevron; default: all of them.
@@ -316,7 +320,27 @@ function DataViewInner<T>(props: DataViewProps<T>) {
   // ----- responsive layout: auto until the user toggles, manual choice wins -----
   const isMobile = useIsMobile();
   const [manualLayout, setManualLayout] = useState<"table" | "cards" | null>(null);
-  const layout: "table" | "cards" = manualLayout ?? (isMobile ? "cards" : "table");
+  const desktopLayout = props.desktopLayout ?? "table";
+  // A new starting layout takes effect without remounting the repository,
+  // search or selection. Viewport changes alone preserve a manual choice.
+  useEffect(() => setManualLayout(null), [desktopLayout]);
+  // Keep the meaning of a grouped grid and a preview list on a phone.
+  // The card list decides how much space the preview can use.
+  const board = desktopLayout === "grid" && props.groupCardsBy !== undefined;
+  const inspector = desktopLayout === "list" && props.cardPreview !== undefined;
+  const presentation = desktopLayout === "table" || (isMobile && !board && !inspector) ? undefined : desktopLayout;
+  const [narrow, setNarrow] = useState(false);
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!inspector || !view || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry) setNarrow(entry.contentRect.width < 44 * parseFloat(getComputedStyle(document.documentElement).fontSize));
+    });
+    observer.observe(view);
+    return () => observer.disconnect();
+  }, [inspector]);
+  const inlinePreview = inspector && (isMobile || narrow);
+  const layout = manualLayout ?? (isMobile || presentation ? "cards" : "table");
 
   const hasActiveFilters = state.filters.length > 0 || state.search !== "";
   const clearFilters = () => {
@@ -363,6 +387,11 @@ function DataViewInner<T>(props: DataViewProps<T>) {
     if (layout === "cards") {
       return (
         <DataViewCardList
+          presentation={presentation}
+          inlinePreview={inlinePreview}
+          groupCardsBy={props.groupCardsBy}
+          cardPreview={props.cardPreview}
+          gridColumns={props.gridColumns}
           rows={rows}
           columns={state.visibleColumns}
           getRowId={getRowId}
@@ -524,6 +553,7 @@ function DataViewInner<T>(props: DataViewProps<T>) {
           onMoveColumn: state.moveColumn,
         }}
         layout={layout}
+        cardLayout={board ? "board" : inspector && !inlinePreview ? "inspector" : presentation}
         onLayoutChange={setManualLayout}
         pageSize={state.pagination.pageSize}
         pageSizeOptions={props.pageSizeOptions}

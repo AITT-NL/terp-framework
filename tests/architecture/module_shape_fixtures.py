@@ -65,8 +65,21 @@ def as_release_054(name, *files, level="declaration-first"):
         path.write_text(source)
 
 
+def list_before_initials():
+    """Give the list and its sibling form their pre-identity shape."""
+    form = LIST.with_name("TicketsCreateForm.tsx")
+    label = '<Field label={nameLabel} icon="tag">'
+    assert form.read_text().count(label) == 1
+    form.write_text(form.read_text().replace(label, "<Field label={nameLabel}>"))
+    prop = " itemLabel={(item) => item.name}"
+    source = LIST.read_text()
+    assert source.count(prop) == 1
+    LIST.write_text(source.replace(prop, ""))
+
+
 def list_as_release_054(kind="new"):
     """Give the list the text 0.54.0 wrote, which did not name its module."""
+    list_before_initials()
     LIST.write_text(re.sub(r'<ResourceList module="tickets"( action="admin")?', "<ResourceList", LIST.read_text()))
     assert_list_of_release_054(kind)
 

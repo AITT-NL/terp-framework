@@ -8,7 +8,7 @@ const local = 'a[href^="/"]:not([href^="//"], [target], [download])';
 export const recordAnchor = `:is(${leading}:is(${local}), ${leading} > ${local})`;
 export const recordLinkWrapper = `${leading}:has(> ${local})`;
 
-const surface = '[data-terp="dataview-row"], [data-terp="dataview-card"]';
+const surface = '[data-terp="dataview-row"], [data-terp="dataview-card"], [data-terp="resource-list-row"]';
 const independent =
   'a, button, input, select, textarea, label, summary, [tabindex], [contenteditable]:not([contenteditable="false"]), [role="button"], [role="link"], [role="menu"], [data-terp="dataview-card-expanded"]';
 

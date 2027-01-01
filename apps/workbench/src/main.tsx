@@ -1,6 +1,7 @@
 import "@terpjs/contract/tokens.css";
 
 import {
+  AppearanceProvider,
   LOCALE_EN,
   LOCALE_NL,
   LOCALE_STORAGE_KEY,
@@ -14,7 +15,7 @@ import type { Theme } from "@terpjs/react-core";
 
 import { ReferenceReview } from "./ReferenceReview";
 import { RoutedApp } from "./RoutedApp";
-import { looks, lookSheet } from "./referenceLooks";
+import { looks, lookSheet } from "@terpjs/contract/looks";
 import { ALL_SPECIMENS, SPECIMEN_GROUPS } from "./specimens";
 import { BASE_THEME, THEMES } from "./themes";
 import { Questions } from "./Questions";
@@ -74,10 +75,11 @@ const theme = requestedTheme();
 document.documentElement.setAttribute("data-theme", theme);
 const params = new URLSearchParams(location.search);
 const look = params.get("look") ?? "";
-if (look) {
+if (look && !params.has("review")) {
   if (!Object.hasOwn(looks, look)) throw new Error(`Unknown reference look: ${look}`);
   const sheet = document.createElement("style");
-  sheet.textContent = lookSheet(looks[look]);
+  const preset = looks[look];
+  sheet.textContent = lookSheet({ colors: preset, type: preset, shape: preset });
   document.head.append(sheet);
 }
 
@@ -212,7 +214,7 @@ function ViewportNotice({ id, width, height }: { id: string; width: number; heig
 function Workbench() {
   if (params.has("app")) return <RoutedApp />;
   const review = params.get("review");
-  if (review !== null) return <ReferenceReview id={review} look={look} theme={theme} />;
+  if (review !== null) return <ReferenceReview id={review} />;
   if (params.has("questions")) return <Questions />;
   const only = requestedSpecimen();
   if (only !== null) {
@@ -240,7 +242,7 @@ function Workbench() {
             property of the URL so a screenshot is reproducible from it alone. One per
             shipped theme, because comparing them is the point of having more than two. */}
         <nav style={{ display: "flex", flexWrap: "wrap", gap: "var(--space-3)" }}>
-          <a style={linkStyle} href={"?" + new URLSearchParams({ review: "overview-page", theme, look })}>
+          <a style={linkStyle} href={"?" + new URLSearchParams({ review: "overview-page", theme, look: look || "harbor" })}>
             Compare looks
           </a>
           {THEMES.filter((name) => name !== theme).map((name) => (
@@ -279,7 +281,9 @@ if (!container) throw new Error("workbench: #root is missing from index.html");
 createRoot(container).render(
   <ThemeProvider defaultTheme={theme}>
     <LocaleProvider locales={{ en: LOCALE_EN, nl: LOCALE_NL }} defaultLocale="en">
-      <Workbench />
+      <AppearanceProvider appearance={params.has("review") ? undefined : looks[look]?.appearance}>
+        <Workbench />
+      </AppearanceProvider>
     </LocaleProvider>
   </ThemeProvider>,
 );

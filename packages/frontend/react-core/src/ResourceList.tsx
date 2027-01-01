@@ -1,6 +1,8 @@
 import type { Action, TerpPermissionName } from "@terpjs/contract";
 import type { FormEvent, ReactNode } from "react";
 
+import { openRecordLink } from "./dataview/recordLink";
+import { useAppearance } from "./appearance";
 import { useCreateDraft } from "./useCreateDraft";
 import { Authorized } from "./Authorized";
 import { useErrorMessage } from "./errorMessages";
@@ -18,6 +20,10 @@ export interface ResourceListProps<T extends { id: string }> {
   resource: Resource<T, string>;
   /** Render the content of one row. */
   renderItem: (item: T) => ReactNode;
+  /** The visible name, for a decorative monogram when the app asks for one. */
+  itemLabel?: (item: T) => UiText;
+  /** A leading internal Link names and opens the record, including from the blank space of its row. */
+  recordLinks?: boolean;
   /** Placeholder for the single-field create input; omit to hide creating. */
   createPlaceholder?: UiText;
   /**
@@ -65,6 +71,8 @@ export function ResourceList<T extends { id: string }>({
   title,
   resource,
   renderItem,
+  itemLabel,
+  recordLinks,
   createPlaceholder,
   renderCreate,
   renderActions,
@@ -73,6 +81,9 @@ export function ResourceList<T extends { id: string }>({
   permission,
   emptyMessage,
 }: ResourceListProps<T>) {
+  const { composition, listMarker = "auto" } = useAppearance();
+  const marker = listMarker !== "auto" ? listMarker : composition === "index" ? "number"
+    : composition === "gallery" || composition === "dashboard" || composition === "monitor" ? "initials" : "plain";
   const gate = { module, action, permission };
   const strings = useStrings();
   const resolve = useUiText();
@@ -90,7 +101,7 @@ export function ResourceList<T extends { id: string }>({
   }
 
   return (
-    <section data-terp="resource-list">
+    <section data-terp="resource-list" data-marker={marker === "plain" ? undefined : marker} data-composition={composition === "standard" ? undefined : composition}>
       {title !== undefined && <h1>{resolve(title)}</h1>}
       {renderCreate !== undefined ? (
         <Authorized {...gate}>{renderCreate()}</Authorized>
@@ -131,9 +142,13 @@ export function ResourceList<T extends { id: string }>({
         </p>
       ) : (
         <ul data-terp="resource-list-items">
-          {resource.items.map((item) => (
-            <li key={item.id} data-terp="resource-list-row">
-              <div>{renderItem(item)}</div>
+          {resource.items.map((item, index) => (
+            <li key={item.id} data-terp="resource-list-row" onClick={recordLinks ? openRecordLink : undefined}>
+              {marker === "number" && (
+                <span aria-hidden="true" data-part="row-number">{String(index + 1).padStart(2, "0")}</span>
+              )}
+              {marker === "initials" && itemLabel && <Monogram name={resolve(itemLabel(item))} />}
+              <div data-record-title={recordLinks || undefined}>{renderItem(item)}</div>
               {renderActions && <Authorized {...gate}>{renderActions(item)}</Authorized>}
             </li>
           ))}
@@ -141,4 +156,11 @@ export function ResourceList<T extends { id: string }>({
       )}
     </section>
   );
+}
+
+function Monogram({ name }: { name: string }) {
+  const words = name.trim().split(/\s+/u);
+  const initials = (words.length < 2 ? words : [words[0], words[words.length - 1]])
+    .map(word => Array.from(word)[0]?.toUpperCase()).join("");
+  return initials ? <span data-part="monogram" aria-hidden="true">{initials}</span> : null;
 }

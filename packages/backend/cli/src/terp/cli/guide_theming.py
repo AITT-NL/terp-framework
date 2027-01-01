@@ -85,6 +85,41 @@ Theming and branding (design tokens, palettes, the brand mark)
   house style needs a distinct summary surface. Check its labels, values and accent ink
   against that surface.
 
+- STARTING POINTS. Run npx terp-look --help from frontend/. Harbor has a spacious
+  header, Civic has serif titles and strong field baselines, Dispatch uses compact
+  tables and Livery has rounded buttons and borderless cards. Atlas pairs solid icons
+  with a list and a side preview. Grove pairs a floating header with wide cards.
+  Orbit highlights progress. Weave groups cards on a board. Supply cardPreview on
+  a list or groupCardsBy on a grid to bind those views to the app's records.
+  For example, npx terp-look dispatch prints CSS for src/theme.css.
+  npx terp-look dispatch --shell prints layout keys to merge into layout-contract.json.
+  npx terp-look dispatch --brand '#e35214' --nav '#182b52' derives separate colours
+  for actions and navigation. The Contrast palette keeps its own colours.
+  npx terp-look livery --overview prints overview.ts. Pass appearance to renderTerpApp
+  for symbols, buttons, navigation, mobile menus, page composition and title actions.
+  npx terp-look atlas --mark prints an SVG for the browser tab in public/favicon.svg.
+  The shell and sign-in follow appearance.mark. Custom logos take priority. In older
+  apps remove the placeholder shell.brand.logo reference to /favicon.svg to use the
+  theme-aware mark. Leave deliberate custom artwork in place. On a screen pass
+  overview.summary to StatGroup's layout, overview.records to DataView's desktopLayout
+  and overview.gridColumns to gridColumns. For createAt="toolbar" put the create action
+  in DataView's toolbarTrailing slot. Otherwise place it in the page actions.
+  The commands print to stdout. Keep the existing contract, brand and navigation groups.
+  Run npm run lint against the combined sheets.
+
+- COMPONENT ROLES (ADR 0246). These apply throughout the app, including in modules.
+  --radius-button, --radius-field and --radius-nav inherit --radius-control until
+  you set them separately. Multi-line fields still cap at --radius-container.
+  --button-label-weight sets numeric weight (500 to 900). --field-baseline-width
+  sets the bottom edge (1px to 4px). --card-padding and --card-border-width
+  affect boxed Card sections. --table-heading-case and --table-heading-spacing
+  control case and letter spacing, including sortable headings.
+  Pair --color-nav-current-bg with --color-nav-current-fg for the current link in
+  the header, drawer or expanded sidebar. The collapsed icon keeps the inverted
+  sidebar pair. Set --color-tab-current-bg and --color-tab-current-fg together
+  for selected tabs and module links. The marks follow their label ink.
+  Declare paint per palette and form once on :root.
+
 - PAGE HIERARCHY. Set --page-title-size in :root to size the title at the end of the
   breadcrumb trail independently of its links and other small text. Set --page-section-gap
   to adjust the room between direct sections while keeping a grid's internal spacing.
@@ -218,7 +253,7 @@ Theming and branding (design tokens, palettes, the brand mark)
   Fields and choice controls use the same width and `--color-border-strong`. The app's
   contrast lint measures this edge against its actual canvas and surface at 3:1.
   Focus, invalid and selected states keep their semantic signals.
-- Cards and standalone tables share `--radius-container` and `--shadow-surface` (flat
-  by default). To raise these surfaces together, set `--shadow-surface: var(--shadow-sm)`
+- Cards and standalone tables share `--radius-container` and `--shadow-surface`
+  (var(--shadow-sm) by default). To flatten them, set `--shadow-surface: none`
   in theme.css. Popovers and dialogs have their own elevation and boundary.
 """

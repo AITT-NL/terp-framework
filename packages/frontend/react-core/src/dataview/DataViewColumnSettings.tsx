@@ -60,7 +60,7 @@ export function DataViewColumnSettings<T>({
         // reusing it is what keeps this control's appearance identical. What it does NOT keep
         // is aria-haspopup="menu", because the panel is no longer a menu; Popover supplies
         // aria-expanded and aria-controls, which is the whole contract for a disclosure.
-        <button type="button" data-terp="menu-trigger">
+        <button type="button" data-terp="menu-trigger" data-part="view-options" title={resolve(strings.viewOptions)}>
           <ColumnsGlyph />
           <span>{resolve(strings.viewOptions)}</span>
         </button>

@@ -3,6 +3,9 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { useEffect } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { AppearanceProvider } from "./appearance";
+import { Link } from "./typography";
+import { NavLinkContext } from "./navLink";
 import { Authorized } from "./Authorized";
 import { ResourceList } from "./ResourceList";
 import type { ResourceListProps } from "./ResourceList";
@@ -92,6 +95,41 @@ async function createForm(create: Resource<Row, string>["create"]) {
 }
 
 describe("ResourceList", () => {
+  it("uses visible itemLabel text only when asked and never changes the full name", () => {
+    const resource = fakeResource({ items: [{ id: "private", label: "Één van Twee" }] });
+    const display = (listMarker: "auto" | "number" | "plain") => (
+      <AppearanceProvider appearance={{ composition: "gallery", listMarker }}>
+        <ResourceList resource={resource} itemLabel={row => row.label} renderItem={row => row.label} />
+      </AppearanceProvider>
+    );
+    const { rerender } = render(display("auto"));
+    expect(screen.getByText("ÉT")).toHaveAttribute("aria-hidden", "true");
+    rerender(display("number"));
+    expect(screen.getByText("01")).toHaveAttribute("aria-hidden", "true");
+    rerender(display("plain"));
+    expect(screen.getByRole("listitem").textContent).toBe("Één van Twee");
+  });
+
+  it("only delegates to a leading record link when requested, leaving secondary actions independent", () => {
+    const navigate = vi.fn();
+    const item = { id: "1", label: "Report" };
+    const view = (recordLinks: boolean) => (
+      <NavLinkContext.Provider value={({ to, children }) => (
+        <a href={to} onClick={event => { event.preventDefault(); navigate(to); }}>{children}</a>
+      )}>
+        <ResourceList resource={fakeResource({ items: [item] })} recordLinks={recordLinks}
+          renderItem={row => <><Link to="/reports/1">{row.label}</Link><Link to="/help">Help</Link></>} />
+      </NavLinkContext.Provider>
+    );
+    const { rerender } = render(view(false));
+    fireEvent.click(screen.getByRole("listitem"));
+    expect(navigate).not.toHaveBeenCalled();
+    rerender(view(true));
+    fireEvent.click(screen.getByRole("listitem"));
+    fireEvent.click(screen.getByRole("link", { name: "Help" }));
+    expect(navigate.mock.calls).toEqual([["/reports/1"], ["/help"]]);
+  });
+
   it("submits once while pending, then permits the next create after success", async () => {
     const pending = deferred();
     const create = vi.fn().mockReturnValueOnce(pending.promise).mockResolvedValue(undefined);

@@ -238,6 +238,32 @@ describe("DataView server-side mode", () => {
 });
 
 describe("DataView layout switching", () => {
+  it("can start with a grid, switch to a table and return to the same cards", async () => {
+    render(<DataView desktopLayout="grid" repository={inMemoryRepo()} columns={COLUMNS} />);
+    expect(await screen.findByRole("list")).toHaveAttribute("data-layout", "grid");
+    fireEvent.click(screen.getByRole("button", { name: "Table view" }));
+    expect(screen.getByRole("table")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Card view" }));
+    expect(screen.getByRole("list")).toHaveAttribute("data-layout", "grid");
+    expect(screen.getByText("Broken printer")).toBeInTheDocument();
+  });
+
+  it("caps card columns only on grids and resets a manual choice when the starting layout changes", async () => {
+    const repository = inMemoryRepo();
+    const view = (layout: "grid" | "list") => (
+      <DataView desktopLayout={layout} gridColumns="two" repository={repository} columns={COLUMNS} />
+    );
+    const { rerender } = render(view("grid"));
+    expect(await screen.findByRole("list")).toHaveAttribute("data-columns", "two");
+    fireEvent.click(screen.getByRole("button", { name: "Table view" }));
+    expect(screen.getByRole("table")).toBeInTheDocument();
+    rerender(view("list"));
+    const list = await screen.findByRole("list");
+    expect(list).toHaveAttribute("data-layout", "list");
+    expect(list).not.toHaveAttribute("data-columns");
+    expect(screen.getByText("Broken printer")).toBeInTheDocument();
+  });
+
   it("switches between table and cards via the explicit toggle", async () => {
     render(<DataView repository={inMemoryRepo()} columns={COLUMNS} />);
     expect(await screen.findByRole("table")).toBeInTheDocument();

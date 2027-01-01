@@ -417,3 +417,17 @@ What the example app answers over HTTP is recorded in `tests/outside/cases/`, wi
 request changes ([ADR 0273](docs/decisions/0273-the-example-apps-answers-are-recorded-from-outside.md)).
 When your change means to alter an answer, take each kind of difference by itself with the command the
 failing test names, and read the diff: `tests/outside/README.md` says how.
+
+## App identity
+
+Pick the starting look in the workbench, then check the sign-in screen,
+home and a generated module at desktop and phone widths. Set `signIn`,
+`hubLayout`, `listMarker`, `formLayout` and `detailLayout` independently in
+`appearance`. Check the editing and detail screens too. Give a name Field
+`icon="tag"` when useful and keep its translated label. Use
+`columns={overview.detail}` on DetailPage with two or three direct Cards
+to follow the exported arrangement. Keep custom form grids explicit.
+Give each `HubCard` a destination-specific `Icon`. For a `ResourceList`,
+return its visible record name from `itemLabel` so initials follow the
+displayed name. Keep the full label in `renderItem`. Never use a hidden
+field or a record identifier for a decorative marker.

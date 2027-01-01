@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import tokenPairs from "../../contract/token-pairs.json";
 import { HubCard, HubPage } from "./HubPage";
 import { LOCALE_EN, LOCALE_NL, LocaleProvider } from "./locale";
+import { AppearanceProvider } from "./appearance";
 import { Stat, StatGroup } from "./Stat";
 import { TERP_STYLES_CSS } from "./styles";
 
@@ -286,6 +287,32 @@ describe("Stat as phrasing content", () => {
 });
 
 describe("StatGroup", () => {
+  it.each([["dashboard", "tiles"], ["monitor", "tiles"], ["inspector", "columns"], ["index", "columns"]] as const)(
+    "uses the %s composition for generated summaries and respects an explicit inline layout",
+    (composition, expected) => {
+      const { container } = renderIn("en", (
+        <AppearanceProvider appearance={{ composition }}>
+          <StatGroup><Stat label="Total" value={10} /></StatGroup>
+          <StatGroup layout="inline"><Stat label="Open" value={7} /></StatGroup>
+        </AppearanceProvider>
+      ));
+      const [inherited, explicit] = container.querySelectorAll('[data-terp="stat-group"]');
+      expect(inherited).toHaveAttribute("data-layout", expected);
+      expect(explicit).not.toHaveAttribute("data-layout");
+    },
+  );
+
+  it.each(["columns", "tiles"] as const)("keeps both figures in the %s layout", (layout) => {
+    renderIn("en", (
+      <StatGroup layout={layout}>
+        <Stat label="Active" value={12} />
+        <Stat label="Total" value={15} headline />
+      </StatGroup>
+    ));
+    expect(part("stat-group")).toHaveAttribute("data-layout", layout);
+    expect(part("stat-group")!.children).toHaveLength(2);
+  });
+
   it("renders its figures in one group", () => {
     renderIn("en", (
       <StatGroup>

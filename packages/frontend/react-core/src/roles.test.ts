@@ -108,6 +108,15 @@ const sorted = (list: string[]) => [...list].sort();
 /**
  * Everything that names a page, a section, a dialog or the app: the heading face's readers.
  */
+// These records retain their label semantics and weight. Their typeface
+// relates them to the heading in the index or the report.
+const DISPLAY_FACE = [
+  '[data-composition="index"] [data-terp="dataview-card-title"]',
+  '[data-composition="report"] [data-terp="dataview-card-list"][data-layout="grid"] [data-terp="dataview-card-title"]',
+  '[data-terp="page"][data-composition="report"] [data-terp="stat-group"]:not([data-layout]) [data-terp="stat-value"]',
+];
+const BOARD_HEADING = '[data-terp="dataview-board"] h2';
+
 const HEADING_FACE = [
   '[data-terp="heading"]',
   '[data-terp="page-title"]',
@@ -154,10 +163,7 @@ const CONTROLS = [
   '[data-terp="tab"]',
   '[data-terp="module-nav-link"]',
   '[data-terp="dataview-toolbar-layout"]',
-  '[data-terp="button"]',
-  '[data-terp="input"]',
   '[data-terp="menu-trigger"]',
-  '[data-terp="appshell-nav"] a',
   '[data-terp="appshell-header"] > [data-terp="iconbutton"], [data-terp="appshell-brand-row"] > [data-terp="iconbutton"]',
   '[data-terp="dataview-toolbar-layout"] > [data-terp="iconbutton"]',
   '[data-terp="dataview-pager"] > [data-terp="iconbutton"]',
@@ -169,9 +175,9 @@ const CONTROLS = [
 ];
 
 /**
- * Controls of several lines, which wear the control corner up to the container corner and no
+ * Controls of several lines, which wear the field corner up to the container corner and no
  * rounder. A pill control corner suits a button and a one-line field, but on a box of several
- * lines it draws a stadium whose ends cut into the text; the default control corner is the
+ * lines it draws a stadium whose ends cut into the text; the default field corner is the
  * smaller of the two, so the cap is inert until a style rounds its controls past its
  * containers. Each reads both roles, in exactly this form.
  */
@@ -180,15 +186,22 @@ const MULTI_LINE_CONTROLS = [
   'select[data-terp="input"][multiple], select[data-terp="input"][size]:not([size="0"]):not([size="1"])',
   '[data-terp="combobox-field"][data-multiple="true"]',
 ];
-const MULTI_LINE_CORNER = "min(var(--radius-control), var(--radius-container))";
+const MULTI_LINE_CORNER = "min(var(--radius-field), var(--radius-container))";
 
 /** What holds content on the surface ladder. */
 const CONTAINERS = [
+  '[data-detail-layout="tiles"] [data-terp="card"] > [data-terp="timeline"] > [data-terp="timeline-event"]',
+  '[data-terp="dataview-board"] > section',
+  '[data-terp="appshell"][data-mobile-menu="sheet"] [data-terp="appshell-sidebar"]',
+  '[data-terp="appshell"][data-mobile-menu="panel"] [data-terp="appshell-sidebar"]',
+  '[data-terp="appshell"][data-nav-frame="floating"] [data-terp="appshell-sidebar"], [data-terp="appshell"][data-nav-frame="floating"][data-nav-placement="header"] [data-terp="appshell-header"]',
+  '[data-terp="stat-group"][data-layout="tiles"] > [data-terp="stat"]',
   '[data-terp="resource-list-row"]',
   '[data-terp="card"]',
   '[data-terp="page-summary"]',
   '[data-terp="canvas-host"]',
   '[data-terp="login-card"]',
+  '[data-sign-in="compass"] > [data-part="login-art"]',
   '[data-terp="profile-card"]',
   '[data-terp="hubcard-body"]',
   '[data-terp="dataview"][data-variant="full"] > [data-terp="dataview-scroll"], [data-terp="dataview"][data-variant="full"] > [data-terp="dataview-error"], [data-terp="dataview"][data-variant="full"] > [data-terp="dataview-skeleton"]',
@@ -263,8 +276,8 @@ describe("ADR 0223 — type and shape roles", () => {
   });
 
   it("gives every heading the heading face, and no heading the body face", () => {
-    expect(readersOf("--font-family-heading")).toEqual(sorted(HEADING_FACE));
-    for (const selector of HEADING_FACE) {
+    expect(readersOf("--font-family-heading")).toEqual(sorted([...HEADING_FACE, ...DISPLAY_FACE, BOARD_HEADING]));
+    for (const selector of [...HEADING_FACE, ...DISPLAY_FACE, BOARD_HEADING]) {
       const families = rules
         .filter((rule) => rule.selector === selector)
         .flatMap((rule) => rule.declarations.filter(([property]) => property === "font-family"));
@@ -273,8 +286,8 @@ describe("ADR 0223 — type and shape roles", () => {
   });
 
   it("gives every heading the heading weight, except the two recorded with their reason", () => {
-    expect(readersOf("--font-weight-heading")).toEqual(sorted(HEADING_WEIGHT));
-    for (const selector of HEADING_WEIGHT) {
+    expect(readersOf("--font-weight-heading")).toEqual(sorted([...HEADING_WEIGHT, BOARD_HEADING]));
+    for (const selector of [...HEADING_WEIGHT, BOARD_HEADING]) {
       const weights = rules
         .filter((rule) => rule.selector === selector)
         .flatMap((rule) => rule.declarations.filter(([property]) => property === "font-weight"));
@@ -305,8 +318,11 @@ describe("ADR 0223 — type and shape roles", () => {
     }
   });
 
-  it("gives every control the control corner, and nothing but those and the capped multi-line controls reads it", () => {
-    expect(readersOf("--radius-control")).toEqual(sorted([...CONTROLS, ...MULTI_LINE_CONTROLS]));
+  it("keeps the common control corner behind each independent corner", () => {
+    expect(readersOf("--radius-control")).toEqual(sorted(CONTROLS));
+    for (const role of ["--radius-button", "--radius-field", "--radius-nav"]) {
+      expect(rootValue(role)).toBe("var(--radius-control)");
+    }
   });
 
   it("gives every container the container corner, and nothing but those and the capped multi-line controls reads it", () => {
@@ -331,5 +347,44 @@ describe("ADR 0223 — type and shape roles", () => {
     // land in one of these lists or take a role, so its corner is a decision someone made.
     expect(readersOf("--radius-md")).toEqual(sorted(MD_ON_THE_SCALE));
     expect(readersOf("--radius-lg")).toEqual(sorted(LG_ON_THE_SCALE));
+  });
+});
+
+// Part roles are deliberately narrower than controls or containers. Check the
+// actual declarations, including caps, so a change in scope is visible here.
+describe("ADR 0246 — component roles", () => {
+  const button = '[data-terp="button"]';
+  const field = '[data-terp="input"]';
+  const current = '[data-terp="appshell-nav"] a[aria-current="page"]';
+  const tabs = ['[data-terp="tab"][aria-selected="true"]', '[data-terp="module-nav-link"][data-active="true"]'];
+  const header = '[data-terp="dataview-table"] > thead > tr > th';
+  const card = '[data-terp="card"]';
+  const boardCard = '[data-terp="dataview-board"] [data-terp="dataview-card"]';
+  const gridCard = '[data-terp="dataview-card-list"][data-layout="grid"] [data-terp="dataview-card"]';
+  const tile = '[data-terp="stat-group"][data-layout="tiles"] > [data-terp="stat"]';
+  const bandHeader = '[data-detail-layout="bands"] :is([data-terp="page"] > *, [data-terp="page"] > :is([data-terp="grid"], [data-terp="stack"]) > *, [data-terp="page"] > [data-terp="grid"] > [data-terp="stack"] > *)[data-terp="card"]:not([data-variant]) > [data-terp="card-header"]';
+  const readers: Record<string, string[]> = {
+    "--radius-button": [button],
+    "--button-label-weight": [button],
+    "--radius-field": [field, ...MULTI_LINE_CONTROLS],
+    "--field-baseline-width": [field, '[data-terp="combobox-field"][data-multiple="true"]'],
+    "--radius-nav": ['[data-terp="appshell-nav"] a'],
+    "--color-nav-current-fg": [current],
+    "--color-nav-current-bg": [current],
+    "--color-tab-current-fg": tabs,
+    "--color-tab-current-bg": tabs,
+    "--card-padding": [card, gridCard, boardCard, bandHeader],
+    "--card-border-width": [card, gridCard, boardCard, tile],
+    "--table-heading-case": [header],
+    "--table-heading-spacing": [header],
+  };
+  it("covers every part role published in the manifest", () => {
+    const { tokens } = JSON.parse(readFileSync(new URL("../../contract/src/tokens.manifest.json", import.meta.url), "utf-8"));
+    const names = tokens.filter((t: { role?: unknown }) => t.role).map((t: { name: string }) => t.name);
+    expect(sorted(names)).toEqual(sorted(Object.keys(readers)));
+  });
+
+  it.each(Object.keys(readers))("limits %s to its own readers", (name) => {
+    expect(readersOf(name)).toEqual(sorted(readers[name]!));
   });
 });

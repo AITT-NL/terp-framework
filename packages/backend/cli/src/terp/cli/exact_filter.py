@@ -9,7 +9,7 @@ from terp.cli import scaffold
 from terp.cli.filter_view import catalog, render
 from terp.cli.profiles import PROFILES
 from terp.cli.proposal import _need, review, shapes, stock_schemas
-from terp.cli.scaffold_frontend import frontend_files, list_gate
+from terp.cli.scaffold_frontend import frontend_files, list_gate, list_label
 from terp.cli.scaffold_rules import RuleComments
 from terp.core.decisions import DecisionLevel
 
@@ -149,7 +149,9 @@ def propose(args):
         )
         _need(shape is not None and schema in stock_schemas(model), "custom")
         profile, level, registered, comments = shape
-        stock = frontend_files(name, pascal, model, profile.write_action, comments)
+        stock = frontend_files(
+            name, pascal, model, profile.write_action, comments, existing_list=screen,
+        )
         # A detached list can pass its component tests without changing the app.
         _need(routes == stock["module.tsx"], "custom")
         # A scaffold owner can change the label while keeping its catalog key.
@@ -166,7 +168,8 @@ def propose(args):
         language, translated = catalog(name, locale[0] if locale else None)
         generated, route = _backend(name, model, profile, level, registered, comments)
         listing = render(
-            name, view, model, language, list_gate(name, profile.write_action, comments)
+            name, view, model, language, list_gate(name, profile.write_action, comments),
+            list_label(comments, screen),
         )
         order = "default"
         if (service, router, screen, test) != original:

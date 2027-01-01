@@ -65,22 +65,142 @@ says. `N` below is `ALL_SPECIMENS.length`.
 
 ### Compare reference looks
 
-Open **Compare looks** in the workbench, or visit
-[`?review=overview-page&look=civic&theme=midday`](http://localhost:5175/?review=overview-page&look=civic&theme=midday).
-Switch between Default, Civic, Dispatch and Livery. From Records, open Sync definitions
-or Needs attention. Search for a sync, open its name, edit the configuration or create a
-definition. Breadcrumbs take you back to the list and the hub. The selected look and
-palette follow you. Changes to the sample data stay in this tab's session storage.
+For a portable copy, run `npm run build:editor -w terp-workbench` at the
+repository root. Open `apps/workbench/dist/terp-editor.html` in a browser.
+The file includes its fonts, styles, icons and example records. It starts
+in the form gallery and works offline. A regular workbench build replaces
+the contents of `dist`, so build the editor last if you need both.
 
-The `look` parameter also works on the catalogue and on an individual specimen such as
-`?only=field-states&look=dispatch&theme=night`. Omitting it leaves the original screenshots
-alone. Each reference sheet sets paint for Midday and Night, including their aliases and
-system preferences. The other palettes retain the framework's colours. Type and corners
-apply throughout. The review shell also chooses the look's density.
+Open **Compare looks** or visit
+[`?review=overview-page&look=harbor`](http://localhost:5175/?review=overview-page&look=harbor).
+Select **Compare** for a gallery of the same sample screen in all eight starting
+looks. Pick a screen, try **Phone** or **Grayscale**, then open a tile with a click
+or the keyboard. The snapshots use the original sample records. Closing the
+gallery returns to your working screen, including unsaved edits. Selecting a
+different screen opens that screen, so save first.
 
-These are private experiments under [ADR 0246](../../docs/decisions/0246-the-parts-of-a-component-have-roles-and-an-apps-look-is-its-own.md#reference-look-findings).
-`npm run visual:directions` checks the sheets with the app lint, renders nested palettes and
-compact controls, and checks navigation, accessibility and phone layouts in Chromium.
+Use **Preview screen** to jump directly to a screen. **Sign in** previews the
+framework's `LoginFrame` with read-only controls. **Open workspace preview** opens
+the home screen. Real apps keep their own sign-in flow, validation and providers.
+
+Try a search, open a record and edit its configuration. Sample records live in session
+storage. Switch styles while working to see what changes on the same screen.
+
+| Starting look | Suits | What to look for |
+|---|---|---|
+| Harbor | A small set of everyday tasks | Separate figure tiles, horizontal navigation, spacious rows and rounded actions |
+| Civic | Reading and writing longer records | Numbered rows, a centred masthead, serif titles and square controls |
+| Dispatch | Monitoring a busy queue | Compact table, sharp icons and a create action in the toolbar |
+| Livery | Customer service | A grid of record cards, raised buttons and a floating berry sidebar |
+| Atlas | Tracking cases across systems | A list beside a live preview with an edit action |
+| Grove | Reviewing a few items at a time | A floating header with a summary beside the records and a centred form |
+| Orbit | Scanning operational metrics | Progress indicators, centred navigation and source cards |
+| Weave | Handling work by status | A board with a count for each group on the current page |
+
+Open **Records → Directory** to see a searchable `ResourceList` and figures as
+they appear in a starter module. Switch between Civic, Dispatch and Livery to
+compare a numbered register, compact rows and a card grid with the same data.
+
+Use **Page layout** to change the composition and start with its suggested screen
+settings. You can then change them individually. **Brand mark** changes both the
+preview logo and the browser tab. **Symbol set** chooses the drawings and **Icon style**
+controls how they are rendered. Each family supplies common navigation, action and data
+icons. Other names use the base set.
+
+**Customize** lets you combine colours, typography, shapes and spacing.
+In **Sign-in, home & lists**, choose the signed-out design, the layout of a
+`HubPage` and the markers of a `ResourceList` separately. Choose **card** to
+leave out the illustration. The **feature** and **split** home layouts give
+prominence to the first visible destination. **List markers** can show initials
+when the list provides `itemLabel`, or row numbers starting at one on each page. Move the
+navigation, choose the width and density, then try **Summary** and **Desktop records**.
+Under **Forms & records**, try the same form with numbered fields, a separate
+introduction or a column of icons. **Record style** controls how a detail page
+presents its sections and history. **Grids & actions → Detail layout** sets
+the column ratio or stacks the panels. The two settings are independent.
+Open a sample record and compare the seven runs in the activity log. Use the
+previous and next links to visit other records. A new draft has no history.
+
+Under **Navigation & mobile** choose a frame, label placement and current link marker.
+Choose **Preview width** to try a drawer, bottom sheet or centred panel on a 320px
+or 390px phone. **Phone links** places two to four ungrouped destinations at the
+top, at the bottom or inside the menu. The full menu stays available. In Atlas,
+expand a record to see details below it. In Weave, scroll through status groups.
+Open a form on desktop, edit it and change **Preview width**. **Exit preview**
+returns to that form with the values you entered on the phone. Starting from a
+list returns you to the list and keeps its search. Use **Create** or **Save
+changes** to update the list. Unsubmitted edits live in memory for the current
+screen. Reloading the editor or leaving that screen discards them. The gallery
+always uses separate samples. **Grids & actions** also sets the column limit,
+the location of the create action and title alignment.
+
+Open **Library** to try icons and buttons in the selected palette. Filter the icons by
+name or select a sample to copy its JSX. Supply a localised `label` for a button.
+The icon style, primary button and icon position affect the application. Sample size
+only changes the button examples. **Component details** controls individual edges,
+corners and labels. Choose **Inherit**
+to remove a single override. The address tracks the mix so you can share it or reload.
+Switch to a different starting look and choose **Restore custom** to bring back your
+most recent mix in this tab. **Reset** returns to the selected starting point.
+
+**Export** offers four files. The commands below print the matching starting values
+from an app's installed frontend.
+
+| File | Command | Where to use it |
+|---|---|---|
+| `theme.css` | `npx terp-look harbor` | Merge into `frontend/src/theme.css` and run `npm run lint` in the frontend. |
+| `shell.json` | `npx terp-look harbor --shell` | Merge into `frontend/layout-contract.json`. Keep your brand and navigation groups. |
+| `favicon.svg` | `npx terp-look harbor --mark` | Replace `frontend/public/favicon.svg` to update the browser tab and any logo that uses it. |
+| `overview.ts` | `npx terp-look harbor --overview` | Pass `appearance` to `renderTerpApp`. Import `overview` on screens that use its layouts. |
+
+```tsx
+import { appearance, overview } from "./overview";
+
+// In the bootstrap, keep the app's client, layout, modules and other options.
+renderTerpApp({ ...options, appearance });
+
+// In the overview component, put the action in exactly one place.
+const inToolbar = overview.createAt === "toolbar";
+return (
+  <OverviewPage title={title} actions={inToolbar ? undefined : create}
+    summary={<StatGroup layout={overview.summary}>{figures}</StatGroup>}>
+    <DataView desktopLayout={overview.records} gridColumns={overview.gridColumns}
+      toolbarTrailing={inToolbar ? create : undefined}
+      repository={repository} columns={columns} />
+  </OverviewPage>
+);
+```
+
+The starter uses the favicon for the browser tab and `appearance.mark` for the
+shell and sign-in. An existing `shell.brand.logo` or `logoDark` takes precedence.
+If an older starter still points at `/favicon.svg`, remove that placeholder
+reference to let the in-app mark follow the surface.
+For a Weave board, supply `groupCardsBy` on the grid. For the Atlas preview, supply
+`cardPreview` on the list. The [DataView guide](../../packages/frontend/react-core/src/dataview/README.md)
+explains how to bind these to the app's own fields.
+
+For two or three direct `Card` children, set `columns={overview.detail}` on
+`DetailPage`. With a ratio, `sidebar` and `article` place the third panel beside
+the first two. Omit the third when there is no history. A custom arrangement
+can still use `Grid` or `Stack` directly. [ReviewWorkflow.tsx](src/ReviewWorkflow.tsx)
+provides the example data, chart points and history actions. A record screen
+in your app supplies its own values and chooses which of these to show.
+
+For custom colours try `npx terp-look harbor --brand '#e35214' --nav '#182b52'`.
+Midday and Night supply the full palettes, including their aliases and system preferences.
+Twilight and Evening retain their own surfaces and pick up the dark accents and navigation.
+Contrast retains its colours. To set the opening palette, opt into `defaultTheme`
+when exporting. This key goes at the top level of `layout-contract.json`. Leave it
+unchecked if the app already sets a default in code. The table/card toggle previews
+the user's view choice. **Desktop records** sets the initial layout in `overview.ts`.
+
+The catalogue and individual specimens also accept a starting look, for example
+`?only=field-states&look=dispatch&theme=night`.
+
+The [component roles](../../packages/frontend/contract/component-roles.json) implement the
+first part of [ADR 0246](../../docs/decisions/0246-the-parts-of-a-component-have-roles-and-an-apps-look-is-its-own.md#reference-look-findings).
+`npm run visual:directions` checks the sheets with the app lint and exercises navigation,
+accessibility, customisation and export in Chromium.
 
 Each `npm run visual:*` prints its own lane's total, and CI runs each lane as its own command
 (the accessibility lane as four shards, each printing its part), so the numbers are always one

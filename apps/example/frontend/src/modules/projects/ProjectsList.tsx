@@ -11,6 +11,7 @@ export function ProjectsList() {
         module="projects"
         resource={projects}
         createPlaceholder={{ id: "projects.create", message: "New project name" }}
+        itemLabel={(project) => project.name}
         renderItem={(project) => <strong>{project.name}</strong>}
       />
     </OverviewPage>

@@ -144,7 +144,7 @@ function Results({ name, skip, setSkip }: PageProps) {
 
   return (
     <>
-      <ResourceList__GATE__ resource={resource} renderItem={(item) => <strong>{item.name}</strong>} />
+      <ResourceList__GATE__ resource={resource}__ITEM_LABEL__ renderItem={(item) => <strong>{item.name}</strong>} />
       <Stack direction="row" align="center" wrap>
         <Button variant="secondary" disabled={skip === 0}
           onClick={() => setSkip(skip - limit)}>{strings.dataViewPreviousPage}</Button>
@@ -236,13 +236,14 @@ it("resolves all four labels by their catalog identifiers", async () => {
 """
 
 
-def render(name, view, model, language, gate):
+def render(name, view, model, language, gate, item_label):
     def fill(source):
         return (
             source.replace("__NAME__", name)
             .replace("__VIEW__", view)
             .replace("__MODEL__", model)
             .replace("__GATE__", gate)
+            .replace("__ITEM_LABEL__", item_label)
             .replace("__PASCAL__", view.removesuffix("List"))
         )
 
